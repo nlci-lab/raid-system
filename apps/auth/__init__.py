@@ -36,8 +36,76 @@ MAX_ATTEMPTS = 5
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
-# email -> {"hash": str, "expires_at": float, "attempts": int, "sent_at": float}
-_otp_store = {}
+# Pending OTPs live in users.db (table otp_codes), NOT in process memory.
+# gunicorn runs several workers; a per-process dict meant a code issued by
+# one worker was unknown to the other, so verification randomly failed as
+# "expired" and the resend cooldown / attempt limit were per-worker only
+# (found 2026-12-01). One row per email:
+#   email -> hash, expires_at, attempts, sent_at
+_OTP_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS otp_codes (
+        email TEXT PRIMARY KEY,
+        hash TEXT NOT NULL,
+        expires_at REAL NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        sent_at REAL NOT NULL
+    );
+"""
+
+
+def _otp_conn():
+    conn = sqlite3.connect(USERS_DB, timeout=10)
+    conn.execute(_OTP_SCHEMA)
+    return conn
+
+
+def _otp_get(email):
+    conn = _otp_conn()
+    try:
+        row = conn.execute(
+            "SELECT hash, expires_at, attempts, sent_at FROM otp_codes WHERE email = ?", (email,)
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        return None
+    return {"hash": row[0], "expires_at": row[1], "attempts": row[2], "sent_at": row[3]}
+
+
+def _otp_put(email, code_hash, expires_at, sent_at):
+    conn = _otp_conn()
+    try:
+        # Opportunistically drop long-expired rows so the table stays tiny.
+        conn.execute("DELETE FROM otp_codes WHERE expires_at < ?", (time.time() - 3600,))
+        conn.execute(
+            "INSERT OR REPLACE INTO otp_codes (email, hash, expires_at, attempts, sent_at) "
+            "VALUES (?, ?, ?, 0, ?)",
+            (email, code_hash, expires_at, sent_at),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _otp_delete(email):
+    conn = _otp_conn()
+    try:
+        conn.execute("DELETE FROM otp_codes WHERE email = ?", (email,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _otp_bump_attempts(email):
+    """Atomically count one wrong guess and return the new total."""
+    conn = _otp_conn()
+    try:
+        conn.execute("UPDATE otp_codes SET attempts = attempts + 1 WHERE email = ?", (email,))
+        row = conn.execute("SELECT attempts FROM otp_codes WHERE email = ?", (email,)).fetchone()
+        conn.commit()
+    finally:
+        conn.close()
+    return row[0] if row else MAX_ATTEMPTS
 
 
 def _hash_otp(email, code):
@@ -300,7 +368,7 @@ def login():
         # this makes blank-password on the main form double as "forgot
         # password" for any account state, not just brand-new ones).
         if user_row is None or not user_row[1] or not password:
-            existing = _otp_store.get(email)
+            existing = _otp_get(email)
             if existing and time.time() - existing["sent_at"] < OTP_RESEND_COOLDOWN:
                 flash("A code was already sent. Please wait a moment before requesting another.", "error")
                 session["pending_email"] = email
@@ -308,19 +376,14 @@ def login():
                 return redirect(url_for("auth.verify"))
 
             code = _generate_otp()
-            _otp_store[email] = {
-                "hash": _hash_otp(email, code),
-                "expires_at": time.time() + OTP_TTL_SECONDS,
-                "attempts": 0,
-                "sent_at": time.time(),
-            }
+            _otp_put(email, _hash_otp(email, code), time.time() + OTP_TTL_SECONDS, time.time())
 
             try:
                 _send_otp_email(email, code)
             except Exception:
                 traceback.print_exc()
                 logging.getLogger(__name__).exception("Failed to send OTP email to %s", email)
-                _otp_store.pop(email, None)
+                _otp_delete(email)
                 flash("Could not send the verification email. Please try again.", "error")
                 return render_template("login.html", email=email)
 
@@ -352,19 +415,18 @@ def verify():
 
     if request.method == "POST":
         code = request.form.get("otp", "").strip()
-        entry = _otp_store.get(email)
+        entry = _otp_get(email)
 
         if not entry or time.time() > entry["expires_at"]:
-            _otp_store.pop(email, None)
+            _otp_delete(email)
             session.pop("pending_email", None)
             session.pop("otp_purpose", None)
             flash("That code has expired. Please request a new one.", "error")
             return redirect(url_for("auth.login"))
 
         if _hash_otp(email, code) != entry["hash"]:
-            entry["attempts"] += 1
-            if entry["attempts"] >= MAX_ATTEMPTS:
-                _otp_store.pop(email, None)
+            if _otp_bump_attempts(email) >= MAX_ATTEMPTS:
+                _otp_delete(email)
                 session.pop("pending_email", None)
                 session.pop("otp_purpose", None)
                 flash("Too many incorrect attempts. Please request a new code.", "error")
@@ -373,7 +435,7 @@ def verify():
             return render_template("verify_otp.html", email=email)
 
         # OTP verified — set otp_verified_email and redirect to set-password.
-        _otp_store.pop(email, None)
+        _otp_delete(email)
         session.pop("pending_email", None)
         session["otp_verified_email"] = email
         return redirect(url_for("auth.set_password"))

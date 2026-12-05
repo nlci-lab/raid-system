@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Languages{% endblock %}
+{% block breadcrumb %}<a href="/">Home</a> / Languages{% endblock %}
+{% block content %}
+<div class="dashboard-app full-width-page">
+    <div class="dashboard-content">
+        <h2>Languages</h2>
+
+        {% if error %}
+        <div class="ildb-empty">{{ error }}</div>
+        {% else %}
+        <p class="muted">{{ rows|length }} language{{ '' if rows|length == 1 else 's' }}</p>
+        <div class="table-wrap">
+        <table class="data-table" id="languagesTable"{{ ' data-no-search data-no-sort' if not rows else '' }}>
+            <thead>
+            <tr>
+                {% for c in columns %}<th>{{ c }}</th>{% endfor %}
+            </tr>
+            </thead>
+            <tbody>
+            {% for row in rows %}
+            <tr>
+                {% for v in row %}<td>{{ v if v is not none else '' }}</td>{% endfor %}
+            </tr>
+            {% else %}
+            <tr><td colspan="{{ columns|length }}">No languages yet.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,22 @@
+{# Shared donut-ring macro for ILDB data (zone, scripture status, language
+   status, ...). Slice geometry (dasharray/dashoffset) is precomputed server-
+   side by apps/ildb/__init__.py's donut_slices() -- this just draws it.
+   Imported by both apps/dashboard and apps/attendance templates, so it lives
+   here once rather than being copy-pasted per dashboard. #}
+{% macro ildb_donut(donut, label) %}
+{% if donut.slices %}
+<div class="ildb-inline-donut">
+    <svg class="ildb-donut-svg" viewBox="0 0 120 120" role="img" aria-label="{{ label }}">
+        <g transform="rotate(-90 {{ donut.cx }} {{ donut.cy }})">
+            {% for s in donut.slices %}
+            <circle cx="{{ donut.cx }}" cy="{{ donut.cy }}" r="{{ donut.r }}"
+                    fill="none" stroke="{{ s.color }}" stroke-width="{{ donut.stroke_width }}"
+                    stroke-dasharray="{{ s.dasharray }}" stroke-dashoffset="{{ s.dashoffset }}">
+                <title>{{ s.label }}: {{ s.count }} ({{ s.pct }}%)</title>
+            </circle>
+            {% endfor %}
+        </g>
+    </svg>
+</div>
+{% endif %}
+{% endmacro %}

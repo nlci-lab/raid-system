@@ -1,55 +1,112 @@
 {% extends "base.html" %}
+{% import "_ildb_donut.html" as ildbm %}
 {% block title %}RAIDsystem — Director Dashboard{% endblock %}
 {% block breadcrumb %}<a href="/">Home</a> / Director Dashboard{% endblock %}
+
 {% block content %}
 <div class="dashboard-app full-width-page">
     <div class="dashboard-content">
     <section class="dashboard-section" data-section="ildb-health">
-    <h2>Indian Language Situation — at a glance</h2>
 
-    <div class="ildb-headline">
-        <div class="ildb-headline-stat">
-            <span class="ildb-headline-num">{{ ildb.total_languages }}</span>
-            <span class="ildb-headline-label">languages tracked</span>
+    <div class="ildb-panel">
+        <div class="ildb-panel-header">
+            <h2>Indian Language Situation — at a glance</h2>
+            <span class="ildb-panel-sub">EGIDS vitality across {{ ildb.total_languages }} tracked languages · click a box for details</span>
         </div>
-        <div class="ildb-headline-stat">
-            <span class="ildb-headline-num" style="color:#22a06b">{{ ildb.safe_count }}</span>
-            <span class="ildb-headline-label">safe / vigorous</span>
+
+        <div class="ildb-headline">
+            <div class="ildb-headline-stat">
+                <span class="ildb-headline-num">{{ ildb.total_languages }}</span>
+                <span class="ildb-headline-label">languages tracked</span>
+            </div>
+            <div class="ildb-headline-stat" data-ildb-detail='{{ ildb.headline_popups.safe | tojson }}'>
+                <span class="ildb-headline-num" style="color:#a95c00"><i class="ildb-headline-dot" style="background:#a95c00"></i>{{ ildb.safe_count }}</span>
+                <span class="ildb-headline-label">safe / vigorous</span>
+            </div>
+            <div class="ildb-headline-stat" data-ildb-detail='{{ ildb.headline_popups.endangered | tojson }}'>
+                <span class="ildb-headline-num" style="color:#8c4100"><i class="ildb-headline-dot" style="background:#8c4100"></i>{{ ildb.endangered_count }}</span>
+                <span class="ildb-headline-label">endangered (threatened → dormant)</span>
+            </div>
+            <div class="ildb-headline-stat" data-ildb-detail='{{ ildb.headline_popups.extinct | tojson }}'>
+                <span class="ildb-headline-num" style="color:#1e2f42"><i class="ildb-headline-dot" style="background:#1e2f42"></i>{{ ildb.extinct_count }}</span>
+                <span class="ildb-headline-label">extinct</span>
+            </div>
+            {% if ildb.unclassified_count %}
+            <div class="ildb-headline-stat" data-ildb-detail='{{ ildb.headline_popups.unclassified | tojson }}'>
+                <span class="ildb-headline-num">{{ ildb.unclassified_count }}</span>
+                <span class="ildb-headline-label">no EGIDS rating yet</span>
+            </div>
+            {% endif %}
         </div>
-        <div class="ildb-headline-stat">
-            <span class="ildb-headline-num" style="color:#d9a02c">{{ ildb.endangered_count }}</span>
-            <span class="ildb-headline-label">endangered (threatened → dormant)</span>
-        </div>
-        <div class="ildb-headline-stat">
-            <span class="ildb-headline-num" style="color:#6b7280">{{ ildb.extinct_count }}</span>
-            <span class="ildb-headline-label">extinct</span>
-        </div>
-        {% if ildb.unclassified_count %}
-        <div class="ildb-headline-stat">
-            <span class="ildb-headline-num">{{ ildb.unclassified_count }}</span>
-            <span class="ildb-headline-label">no EGIDS rating yet</span>
-        </div>
-        {% endif %}
     </div>
 
-    <div class="ildb-vitality-chart">
-        {% for band in ildb.vitality %}
-        <div class="ildb-vitality-row">
-            <span class="ildb-vitality-row-label">{{ band.label }}</span>
-            <span class="ildb-vitality-track">
-                <span class="ildb-vitality-fill" style="width: {{ band.pct }}%; background: {{ band.color }};"></span>
-            </span>
-            <span class="ildb-vitality-row-count">{{ band.count }} ({{ band.pct }}%)</span>
+    <div class="ildb-panel-row">
+    <div class="ildb-panel">
+        <div class="ildb-panel-header">
+            <h2>EGIDS Vitality</h2>
+            <span class="ildb-panel-sub">by band · click a row for the list</span>
         </div>
-        {% endfor %}
+        <div class="ildb-vitality-chart">
+            {% for band in ildb.vitality %}
+            <div class="ildb-vitality-row" data-ildb-detail='{{ ildb.vitality_popups[band.key] | tojson }}' title="{{ band.label }}: {{ band.count }} language{{ 's' if band.count != 1 else '' }} ({{ band.pct }}%) — click for the list">
+                <span class="ildb-vitality-row-label">{{ band.label }}</span>
+                <span class="ildb-vitality-track">
+                    <span class="ildb-vitality-fill" style="width: {{ band.pct }}%; background: {{ band.color }};"></span>
+                </span>
+                <span class="ildb-vitality-row-count">{{ band.count }} ({{ band.pct }}%)</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="ildb-panel">
+        <div class="ildb-panel-header">
+            <h2>Bible Translation Status</h2>
+            <span class="ildb-panel-sub">Scripture availability · click a row for the list</span>
+        </div>
+        {{ ildbm.ildb_donut(ildb.scripture_donut, "Languages by Bible translation status") }}
+        <div class="ildb-vitality-chart">
+            {% for status in ildb.scripture_status %}
+            <div class="ildb-vitality-row" data-ildb-detail='{{ ildb.scripture_status_popups[status.key] | tojson }}' title="{{ status.label }}: {{ status.count }} language{{ 's' if status.count != 1 else '' }} ({{ status.pct }}%) — click for the list">
+                <span class="ildb-vitality-row-label">{{ status.label }}</span>
+                <span class="ildb-vitality-track">
+                    <span class="ildb-vitality-fill" style="width: {{ status.pct }}%; background: {{ status.color }};"></span>
+                </span>
+                <span class="ildb-vitality-row-count">{{ status.count }} ({{ status.pct }}%)</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="ildb-panel">
+        <div class="ildb-panel-header">
+            <h2>Language Status</h2>
+            <span class="ildb-panel-sub">Spoken / sign / extinct · click a row for the list</span>
+        </div>
+        {{ ildbm.ildb_donut(ildb.language_status_donut, "Languages by language status") }}
+        <div class="ildb-vitality-chart">
+            {% for status in ildb.language_status %}
+            <div class="ildb-vitality-row" data-ildb-detail='{{ ildb.language_status_popups[status.key] | tojson }}' title="{{ status.label }}: {{ status.count }} language{{ 's' if status.count != 1 else '' }} ({{ status.pct }}%) — click for the list">
+                <span class="ildb-vitality-row-label">{{ status.label }}</span>
+                <span class="ildb-vitality-track">
+                    <span class="ildb-vitality-fill" style="width: {{ status.pct }}%; background: {{ status.color }};"></span>
+                </span>
+                <span class="ildb-vitality-row-count">{{ status.count }} ({{ status.pct }}%)</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
     </div>
 
     <div class="ildb-breakdown-grid">
         <div class="ildb-breakdown-card">
-            <h3>By language family</h3>
+            <div class="ildb-breakdown-card-header">
+                <h3>By language family</h3>
+                <button type="button" class="ildb-breakdown-view-all" data-ildb-detail='{{ ildb.families_popup | tojson }}'>View all →</button>
+            </div>
             <ul class="ildb-breakdown-list">
                 {% for f in ildb.families %}
-                <li><span>{{ f.name }}</span><span class="ildb-breakdown-count">{{ f.count }}</span></li>
+                <li class="ildb-breakdown-row"><span class="ildb-breakdown-name">{{ f.name }}</span><span class="ildb-breakdown-count">{{ f.count }}</span></li>
                 {% else %}
                 <li>No data yet.</li>
                 {% endfor %}
@@ -57,10 +114,19 @@
             {% if ildb.families_more %}<p class="ildb-breakdown-more">+{{ ildb.families_more }} more</p>{% endif %}
         </div>
         <div class="ildb-breakdown-card">
-            <h3>By strategic zone</h3>
+            <div class="ildb-breakdown-card-header">
+                <h3>By strategic zone</h3>
+            </div>
+            {{ ildbm.ildb_donut(ildb.zone_donut, "Languages by strategic zone") }}
             <ul class="ildb-breakdown-list">
-                {% for z in ildb.zones %}
-                <li><span>{{ z.name }}</span><span class="ildb-breakdown-count">{{ z.count }}</span></li>
+                {% for s in ildb.zone_donut.slices %}
+                <li class="ildb-breakdown-row" title="{{ s.label }}: {{ s.count }} ({{ s.pct }}%)">
+                    <span class="ildb-breakdown-name-group">
+                        <i class="ildb-detail-modal-dot" style="background:{{ s.color }}"></i>
+                        <span class="ildb-breakdown-name">{{ s.label }}</span>
+                    </span>
+                    <span class="ildb-breakdown-count">{{ s.count }}</span>
+                </li>
                 {% else %}
                 <li>No data yet.</li>
                 {% endfor %}
@@ -68,10 +134,13 @@
             {% if ildb.zones_more %}<p class="ildb-breakdown-more">+{{ ildb.zones_more }} more</p>{% endif %}
         </div>
         <div class="ildb-breakdown-card">
-            <h3>By script</h3>
+            <div class="ildb-breakdown-card-header">
+                <h3>By script</h3>
+                <button type="button" class="ildb-breakdown-view-all" data-ildb-detail='{{ ildb.scripts_popup | tojson }}'>View all →</button>
+            </div>
             <ul class="ildb-breakdown-list">
                 {% for s in ildb.scripts %}
-                <li><span>{{ s.name }}</span><span class="ildb-breakdown-count">{{ s.count }}</span></li>
+                <li class="ildb-breakdown-row"><span class="ildb-breakdown-name">{{ s.name }}</span><span class="ildb-breakdown-count">{{ s.count }}</span></li>
                 {% else %}
                 <li>No data yet.</li>
                 {% endfor %}
@@ -79,11 +148,7 @@
             {% if ildb.scripts_more %}<p class="ildb-breakdown-more">+{{ ildb.scripts_more }} more</p>{% endif %}
         </div>
     </div>
-    <p class="ai-bot-dash-note">
-        Data completeness: {{ ildb.pct_iso_code }}% of languages have an ISO code,
-        {{ ildb.pct_egids }}% have an EGIDS rating · {{ ildb.alternate_name_count }} alternate names on record.
-        <a href="{{ url_for('ildb.index') }}">Browse raw ILDB tables →</a>
-    </p>
+
     </section>
     </div>
 </div>

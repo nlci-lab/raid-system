@@ -56,6 +56,15 @@
             <div class="modal-actions"></div>
         </div>
     </div>
+    <div id="ildb-detail-modal" class="modal-overlay" hidden>
+        <div class="modal ildb-detail-modal" role="dialog" aria-modal="true">
+            <button type="button" class="modal-close" aria-label="Close">&times;</button>
+            <h3 class="modal-title"></h3>
+            <p class="ildb-detail-modal-sub"></p>
+            <div class="ildb-detail-modal-chart" hidden></div>
+            <ul class="ildb-detail-modal-list"></ul>
+        </div>
+    </div>
     {% if ai_bot_enabled and session.get('logged_in') and nav_current_level is defined and nav_current_level is not none and nav_current_level != 6 %}
     <div class="ai-bot-widget" id="aiBotWidget">
         <button type="button" class="ai-bot-fab" id="aiBotFab" aria-label="Open RAID Bot">

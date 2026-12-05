@@ -2,6 +2,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll("table.data-table").forEach(setupTableSearch);
     document.querySelectorAll("table.data-table").forEach(setupTableSort);
     setupRowDetail();
+    setupIldbDetail();
     setupFormattingToolbars();
     setupDashboardNav();
     setupDashboardTopTabs();
@@ -404,6 +405,144 @@ function setupRowDetail() {
     document.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && !modal.hidden) closeModal();
     });
+}
+
+/* ILDB detail popups (Director/Senior Manager dashboards) -- click a
+   headline stat, a vitality row, or a breakdown card's "View all" to see
+   its full underlying list, server-rendered into a data-ildb-detail JSON
+   attribute (see apps/ildb/__init__.py's health_snapshot "popup" payloads).
+   A separate modal from setupRowDetail()'s #detail-modal above, since that
+   one renders a single row's fields as a <dl>, not a list of many rows. */
+function setupIldbDetail() {
+    const modal = document.getElementById("ildb-detail-modal");
+    if (!modal) return;
+
+    const titleEl = modal.querySelector(".modal-title");
+    const subEl = modal.querySelector(".ildb-detail-modal-sub");
+    const chartEl = modal.querySelector(".ildb-detail-modal-chart");
+    const listEl = modal.querySelector(".ildb-detail-modal-list");
+    const closeBtn = modal.querySelector(".modal-close");
+
+    const openModal = (payload) => {
+        titleEl.textContent = payload.title || "Details";
+
+        if (payload.subtitle) {
+            subEl.textContent = payload.subtitle;
+            subEl.hidden = false;
+        } else {
+            subEl.hidden = true;
+        }
+
+        if (payload.chart === "donut" && payload.items && payload.items.length) {
+            chartEl.innerHTML = buildDonutSvg(payload.items);
+            chartEl.hidden = false;
+        } else {
+            chartEl.innerHTML = "";
+            chartEl.hidden = true;
+        }
+
+        listEl.innerHTML = "";
+        (payload.items || []).forEach((item) => {
+            const li = document.createElement("li");
+            li.className = "ildb-detail-modal-row";
+            if (item.color) {
+                const dot = document.createElement("i");
+                dot.className = "ildb-detail-modal-dot";
+                dot.style.background = item.color;
+                li.append(dot);
+            }
+            const label = document.createElement("span");
+            label.className = "ildb-detail-modal-label";
+            label.textContent = item.label;
+            label.title = item.label;
+            const value = document.createElement("span");
+            value.className = "ildb-detail-modal-value";
+            value.textContent = item.value;
+            li.append(label, value);
+            listEl.append(li);
+        });
+        if (!payload.items || !payload.items.length) {
+            const li = document.createElement("li");
+            li.className = "ildb-detail-modal-row";
+            li.textContent = "No data yet.";
+            listEl.append(li);
+        }
+
+        modal.hidden = false;
+    };
+
+    const closeModal = () => {
+        modal.hidden = true;
+    };
+
+    document.querySelectorAll("[data-ildb-detail]").forEach((el) => {
+        el.addEventListener("click", () => {
+            let payload;
+            try {
+                payload = JSON.parse(el.dataset.ildbDetail);
+            } catch (e) {
+                return;
+            }
+            openModal(payload);
+        });
+    });
+
+    closeBtn.addEventListener("click", closeModal);
+    modal.addEventListener("click", (event) => {
+        if (event.target === modal) closeModal();
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !modal.hidden) closeModal();
+    });
+}
+
+/* Ring built from one SVG circle per slice via stroke-dasharray -- a 2px-ish
+   gap between adjacent slices stands in for the "surface gap" mark spec (the
+   normal stacked-bar gap doesn't bend around a circle), and the whole ring
+   is rotated -90deg so the first slice starts at 12 o'clock. Each slice
+   carries a native <title> tooltip (name, value, share) as the hover layer. */
+function buildDonutSvg(items) {
+    const cx = 60;
+    const cy = 60;
+    const r = 45;
+    const strokeWidth = 18;
+    const circumference = 2 * Math.PI * r;
+    const gap = 3;
+    const total = items.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
+
+    let offset = 0;
+    const circles = items
+        .map((item) => {
+            const value = Number(item.value) || 0;
+            const fraction = total ? value / total : 0;
+            const rawLength = fraction * circumference;
+            const length = Math.max(rawLength - gap, 0);
+            const dashoffset = -offset;
+            offset += rawLength;
+            const pct = total ? Math.round(fraction * 100) : 0;
+            const label = `${item.label}: ${value} (${pct}%)`;
+            return (
+                `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" ` +
+                `stroke="${item.color || "#6b7280"}" stroke-width="${strokeWidth}" ` +
+                `stroke-dasharray="${length} ${Math.max(circumference - length, 0)}" ` +
+                `stroke-dashoffset="${dashoffset}">` +
+                `<title>${escapeHtml(label)}</title></circle>`
+            );
+        })
+        .join("");
+
+    return (
+        `<svg class="ildb-donut-svg" viewBox="0 0 120 120" role="img" aria-label="Donut chart">` +
+        `<g transform="rotate(-90 ${cx} ${cy})">${circles}</g></svg>`
+    );
+}
+
+function escapeHtml(str) {
+    return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
 }
 
 function setupTableSearch(table) {

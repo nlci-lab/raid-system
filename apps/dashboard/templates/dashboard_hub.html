@@ -6,42 +6,42 @@
     <h2 class="portal-section-title">All Dashboards</h2>
     <div class="tile-grid">
         <a class="tile tile-dashboard" href="{{ url_for('dashboard.director_dashboard') }}">
-            <span class="tile-icon">📊</span>
+            <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="13" width="3" height="5"/><rect x="12" y="9" width="3" height="9"/><rect x="17" y="5" width="3" height="13"/></svg></span>
             <span class="tile-title">Director Dashboard</span>
             <span class="tile-desc">Indian language situation at a glance (ILDB)</span>
         </a>
         <a class="tile tile-dashboard" href="{{ url_for('dashboard.senior_manager_dashboard') }}">
-            <span class="tile-icon">📊</span>
+            <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="13" width="3" height="5"/><rect x="12" y="9" width="3" height="9"/><rect x="17" y="5" width="3" height="13"/></svg></span>
             <span class="tile-title">Senior Manager Dashboard</span>
             <span class="tile-desc">Indian language situation at a glance (ILDB)</span>
         </a>
         <a class="tile tile-raid-manager" href="{{ url_for('attendance.manager_dashboard') }}">
-            <span class="tile-icon">🗓️</span>
+            <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
             <span class="tile-title">RAID Manager Dash</span>
             <span class="tile-desc">Leave/WFH approvals, today's team status</span>
         </a>
         <a class="tile tile-raid-librarian" href="{{ url_for('library.admin_panel') }}">
-            <span class="tile-icon">📚</span>
+            <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg></span>
             <span class="tile-title">RAID Librarian Dash</span>
             <span class="tile-desc">Catalog sync, pending requests, active loans</span>
         </a>
         <a class="tile tile-dashboard" href="{{ url_for('dashboard.admin_dashboard') }}">
-            <span class="tile-icon">📊</span>
+            <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="13" width="3" height="5"/><rect x="12" y="9" width="3" height="9"/><rect x="17" y="5" width="3" height="13"/></svg></span>
             <span class="tile-title">Admin Dashboard</span>
             <span class="tile-desc">Access requests, users, server ops</span>
         </a>
         <a class="tile tile-raid-bot" href="{{ url_for('ai_chat.dashboard_page') }}">
-            <span class="tile-icon">🤖</span>
+            <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="2"/><circle cx="9" cy="14" r="1.2"/><circle cx="15" cy="14" r="1.2"/><path d="M12 8V4M9 4h6M2 12v4M22 12v4"/></svg></span>
             <span class="tile-title">RAID Bot Dash</span>
             <span class="tile-desc">Model, prompt, RAG index, on/off switch</span>
         </a>
         <a class="tile tile-audit-log" href="{{ url_for('dashboard.audit_log') }}">
-            <span class="tile-icon">🧾</span>
+            <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6a1 1 0 0 1 1 1v18l-3-2-2 2-2-2-3 2V3a1 1 0 0 1 1-1Z"/><path d="M9 7h6M9 11h6"/></svg></span>
             <span class="tile-title">Audit Log</span>
             <span class="tile-desc">System-wide action history</span>
         </a>
         <a class="tile tile-internal-db" href="{{ url_for('ildb.index') }}">
-            <span class="tile-icon">🗄️</span>
+            <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg></span>
             <span class="tile-title">Internal Database</span>
             <span class="tile-desc">Browse every .db file table-by-table</span>
         </a>

@@ -1,12 +1,22 @@
 :root {
     color-scheme: light;
-    --bg: #f6f7fb;
+    --bg: #f3f7fc;
     --surface: #ffffff;
-    --text: #1c1f26;
-    --muted: #6b7280;
-    --border: #e3e6ec;
-    --accent: #4f46e5;
-    --row-hover: #f0f1fb;
+    --text: #1e2f42;
+    --muted: #6b7b8c;
+    --border: #d7dfe8;
+    /* Brand palette (COLOR_PALETTE.md): gold #ef9d10, charcoal #3b4d61,
+       grey #6b7b8c (--muted above). --accent is a darker step of the same
+       gold hue (OKLCH L .55 vs the swatch's L .76) -- the literal swatch
+       only has 2.2:1 contrast against white, well under the 4.5:1 text
+       needs when used as a link/button color (--accent fills both roles
+       across the app). --gold is the literal swatch, for decorative fills
+       and chart highlights where text-on-it isn't a concern. --charcoal is
+       the literal swatch for header/nav surfaces. */
+    --accent: #a95c00;
+    --gold: #ef9d10;
+    --charcoal: #3b4d61;
+    --row-hover: #e9eff7;
 }
 
 * {
@@ -33,7 +43,7 @@ body {
 }
 
 .site-header {
-    background: var(--text);
+    background: var(--charcoal);
     color: #fff;
     padding: 18px 32px;
     display: flex;
@@ -592,7 +602,7 @@ body:has(main .full-width-page) main {
     align-items: center;
     justify-content: space-between;
     gap: 20px;
-    background: linear-gradient(135deg, #1c1f26, #2b2f3d 55%, #4338ca);
+    background: linear-gradient(135deg, #16222e, #223344 55%, #3b4d61);
     color: #fff;
     border-radius: 16px;
     padding: 32px 36px;
@@ -724,18 +734,18 @@ body:has(main .full-width-page) main {
 }
 
 .whatsnew-badge-blog {
-    background: rgba(15, 118, 110, 0.1);
-    color: #0f766e;
+    background: rgba(169, 92, 0, 0.1);
+    color: #a95c00;
 }
 
 .whatsnew-badge-library {
-    background: rgba(146, 64, 14, 0.1);
-    color: #92400e;
+    background: rgba(54, 73, 95, 0.1);
+    color: #36495f;
 }
 
 .whatsnew-badge-people {
-    background: rgba(67, 56, 202, 0.1);
-    color: #4338ca;
+    background: rgba(103, 125, 149, 0.12);
+    color: #677d95;
 }
 
 .whatsnew-slide-title {
@@ -903,7 +913,17 @@ body:has(main .full-width-page) main {
     justify-content: center;
     border-radius: 10px;
     font-size: 1.3em;
+    color: var(--tile-accent);
     background: var(--tile-bg);
+}
+
+/* Emoji glyphs are fixed-color (COLR/CPAL color fonts) and ignore CSS
+   `color`, so they couldn't pick up --tile-accent -- replaced with inline
+   stroke="currentColor" SVGs so each tile's icon tints with its brand
+   accent automatically. */
+.tile-icon svg {
+    width: 22px;
+    height: 22px;
 }
 
 .tile-title {
@@ -917,19 +937,28 @@ body:has(main .full-width-page) main {
     line-height: 1.4;
 }
 
-/* Tile identity classes: icon-badge and title colors per section. */
-.tile-blog { --tile-bg: #eff6f5; --tile-accent: #0f766e; }
-.tile-library { --tile-bg: #f8f3ea; --tile-accent: #92400e; }
-.tile-attendance { --tile-bg: #eef4f6; --tile-accent: #155e75; }
-.tile-dashboard { --tile-bg: #eef0ff; --tile-accent: #3730a3; }
-.tile-internal-db { --tile-bg: #f9f1f1; --tile-accent: #9f1239; }
-.tile-chat { --tile-bg: #f0f4ff; --tile-accent: #3b5bdb; }
-.tile-guide { --tile-bg: #f5f3ff; --tile-accent: #5b21b6; }
-.tile-report-archive { --tile-bg: #f4f6f1; --tile-accent: #3f6212; }
-.tile-audit-log { --tile-bg: #f5f5f4; --tile-accent: #44403c; }
-.tile-raid-manager { --tile-bg: #eef4f6; --tile-accent: #155e75; }
-.tile-raid-librarian { --tile-bg: #f8f3ea; --tile-accent: #92400e; }
-.tile-raid-bot { --tile-bg: #f0f4ff; --tile-accent: #3b5bdb; }
+/* Tile identity classes: icon-badge and title colors per section.
+   Brand-constrained (COLOR_PALETTE.md: gold/charcoal/grey) -- 9 steps
+   alternating the gold and charcoal/grey hue families at varied lightness,
+   same method as the ILDB zone donut (validate_palette.js: adjacent CVD
+   ΔE 15.9, normal-vision ΔE 18.0, both clear). With only 3 source hues,
+   tiles sharing a family necessarily share a bg tint; the emoji icon and
+   title text remain each tile's primary identity, this accent is a
+   secondary, brand-consistent signal rather than a unique hue per tile. */
+.tile-blog { --tile-bg: #ffecc9; --tile-accent: #a95c00; }
+.tile-library { --tile-bg: #eaf3fc; --tile-accent: #36495f; }
+.tile-attendance { --tile-bg: #ffecc9; --tile-accent: #db8a00; }
+.tile-dashboard { --tile-bg: #eaf3fc; --tile-accent: #1c2f44; }
+.tile-internal-db { --tile-bg: #ecf3f9; --tile-accent: #505f6f; }
+.tile-chat { --tile-bg: #ffecc9; --tile-accent: #c07100; }
+.tile-guide { --tile-bg: #eaf3fc; --tile-accent: #677d95; }
+.tile-report-archive { --tile-bg: #ffecc9; --tile-accent: #7f3500; }
+.tile-audit-log { --tile-bg: #ecf3f9; --tile-accent: #8a9aac; }
+.tile-raid-manager { --tile-bg: #ffecc9; --tile-accent: #db8a00; }
+.tile-raid-librarian { --tile-bg: #eaf3fc; --tile-accent: #36495f; }
+.tile-raid-bot { --tile-bg: #ffecc9; --tile-accent: #c07100; }
+.tile-survey-tools { --tile-bg: #ecf3f9; --tile-accent: #6c7c8d; }
+.tile-public-site { --tile-bg: #ffecc9; --tile-accent: #a95c00; }
 
 /* Placeholder tiles for not-yet-built features: visually inert, no hover/click affordance. */
 .tile-disabled {
@@ -1120,19 +1149,13 @@ table.data-table tbody tr:last-child td {
     overflow: visible;
 }
 
-/* The books table has two narrow leading numeric columns (SlNo, No.), not
-   just one — the generic first-child squeeze alone left the second column
-   at full width under table-layout:fixed, but the first column's own
-   width:1% left no room to honor its own padding, so its content and the
-   second column's content ended up rendered flush against each other
-   (e.g. "7" and "2" reading as "72"). "width:1%" under table-layout:fixed
-   is unreliable for this (columns can even render with a negative offset)
-   — explicit pixel widths, generous enough for padding + a couple of
-   digits, render correctly instead. */
+/* The books table's only narrow leading column is "No." (the database id).
+   "width:1%" under table-layout:fixed is unreliable for this (columns can
+   render with a negative offset or flush against the next one) — an
+   explicit pixel width, generous enough for padding + a few digits,
+   renders correctly instead. */
 #booksTable th:first-child,
-#booksTable td:first-child,
-#booksTable th:nth-child(2),
-#booksTable td:nth-child(2) {
+#booksTable td:first-child {
     width: 56px;
     white-space: nowrap;
 }
@@ -1349,6 +1372,126 @@ body.col-resizing {
     cursor: default;
 }
 
+/* ILDB detail popup (Director/Senior Manager dashboards) -- click-through
+   from a headline stat, a vitality row, or a breakdown card to its full
+   underlying list, optionally with a chart (zone donut only -- see
+   apps/ildb/__init__.py's health_snapshot for why family/script don't get
+   one: too many categories for a pie/donut to stay readable). */
+.ildb-detail-modal {
+    max-width: 460px;
+}
+
+.ildb-detail-modal-sub {
+    margin: -10px 0 16px;
+    font-size: 0.82em;
+    color: var(--muted);
+}
+
+.ildb-detail-modal-chart {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 18px;
+}
+
+.ildb-donut-svg {
+    width: 160px;
+    height: 160px;
+}
+
+.ildb-donut-svg circle {
+    transition: opacity 0.15s ease;
+}
+
+.ildb-donut-svg:hover circle {
+    opacity: 0.45;
+}
+
+.ildb-donut-svg circle:hover {
+    opacity: 1;
+}
+
+.ildb-detail-modal-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 45vh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.ildb-detail-modal-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 4px;
+    border-radius: 6px;
+    font-size: 0.88em;
+}
+
+.ildb-detail-modal-row:hover {
+    background: var(--row-hover);
+}
+
+.ildb-detail-modal-dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.ildb-detail-modal-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ildb-detail-modal-value {
+    flex-shrink: 0;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Clickable ILDB boxes -- headline stats, vitality rows, breakdown cards */
+[data-ildb-detail] {
+    cursor: pointer;
+}
+
+.ildb-headline-stat[data-ildb-detail]:hover,
+.ildb-vitality-row[data-ildb-detail]:hover {
+    background: var(--row-hover);
+}
+
+.ildb-breakdown-card-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.ildb-breakdown-card-header h3 {
+    margin: 0;
+}
+
+.ildb-breakdown-view-all {
+    flex-shrink: 0;
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: 0.78em;
+    font-family: inherit;
+    color: var(--accent);
+    cursor: pointer;
+}
+
+.ildb-breakdown-view-all:hover {
+    text-decoration: underline;
+}
+
 /* Book requests */
 .request-status {
     display: inline-block;
@@ -1361,22 +1504,22 @@ body.col-resizing {
 }
 
 .request-status-pending {
-    color: #b45309;
-    border-color: rgba(180, 83, 9, 0.3);
-    background: rgba(180, 83, 9, 0.08);
+    color: #6b7b8c;
+    border-color: rgba(107, 123, 140, 0.3);
+    background: rgba(107, 123, 140, 0.08);
 }
 
 .request-status-issued,
 .request-status-approved {
-    color: #047857;
-    border-color: rgba(4, 120, 87, 0.3);
-    background: rgba(4, 120, 87, 0.08);
+    color: #a95c00;
+    border-color: rgba(169, 92, 0, 0.3);
+    background: rgba(169, 92, 0, 0.08);
 }
 
 .request-status-rejected {
-    color: #dc2626;
-    border-color: rgba(220, 38, 38, 0.3);
-    background: rgba(220, 38, 38, 0.08);
+    color: #1e2f42;
+    border-color: rgba(30, 47, 66, 0.3);
+    background: rgba(30, 47, 66, 0.08);
 }
 
 .request-actions {
@@ -1403,8 +1546,8 @@ body.col-resizing {
 }
 
 .request-actions .request-reject-btn {
-    border-color: #dc2626;
-    color: #dc2626;
+    border-color: #1e2f42;
+    color: #1e2f42;
 }
 
 /* Blog */
@@ -2095,14 +2238,14 @@ body.col-resizing {
     color: #fff;
 }
 
-.manager-status-present { background: #10b981; }
-.manager-status-absent { background: #dc2626; }
-.manager-status-leave { background: #f59e0b; }
+.manager-status-present { background: #a95c00; }
+.manager-status-absent { background: #1e2f42; }
+.manager-status-leave { background: #8c4100; }
 .manager-status-unmarked { background: var(--muted); }
 
-.manager-approval-pending { background: #6b7280; }
-.manager-approval-approved { background: #10b981; }
-.manager-approval-rejected { background: #dc2626; }
+.manager-approval-pending { background: var(--muted); }
+.manager-approval-approved { background: #a95c00; }
+.manager-approval-rejected { background: #1e2f42; }
 
 .leave-balance-box {
     background: var(--surface);
@@ -2136,7 +2279,7 @@ body.col-resizing {
 }
 
 .leave-balance-tile-lop .leave-balance-tile-remaining {
-    color: #dc2626;
+    color: #1e2f42;
 }
 
 .leave-balance-tile-late .leave-balance-tile-remaining {
@@ -2194,7 +2337,7 @@ body.col-resizing {
 }
 
 .leave-balance-tile-lop .leave-balance-tile-year-num {
-    color: #dc2626;
+    color: #1e2f42;
 }
 
 .leave-balance-tile-late .leave-balance-tile-year-num {
@@ -2344,16 +2487,16 @@ body.col-resizing {
 }
 
 .attendance-calendar-cell-present {
-    background: #ecfdf5;
-    border-color: #a7f3d0;
+    background: #ffecc9;
+    border-color: #f0b85c;
 }
 .attendance-calendar-cell-present .attendance-calendar-tag {
-    background: #10b981;
+    background: #a95c00;
     color: #fff;
 }
 
 .attendance-calendar-tag-working {
-    background: #059669 !important;
+    background: #8c4100 !important;
     animation: attendance-working-pulse 2s ease-in-out infinite;
 }
 
@@ -2363,7 +2506,7 @@ body.col-resizing {
 }
 
 .attendance-calendar-tag-wfh {
-    background: #7c3aed !important;
+    background: #4b6077 !important;
 }
 
 .attendance-calendar-times {
@@ -2373,30 +2516,30 @@ body.col-resizing {
 }
 
 .attendance-calendar-cell-absent {
-    background: #fee2e2;
-    border-color: #ef4444;
+    background: #eaf3fc;
+    border-color: #9db0c4;
 }
 .attendance-calendar-cell-absent .attendance-calendar-tag {
-    background: #dc2626;
+    background: #1e2f42;
     color: #fff;
 }
 
 .attendance-calendar-cell-leave {
-    background: #fffbeb;
-    border-color: #fde68a;
+    background: #ecf3f9;
+    border-color: #b9c3cd;
 }
 .attendance-calendar-cell-leave .attendance-calendar-tag {
-    background: #f59e0b;
+    background: #6c7c8d;
     color: #fff;
 }
 
 .attendance-calendar-tag-pending {
-    background: #6b7280 !important;
+    background: #6b7b8c !important;
     border: 1px dashed #fff;
 }
 
 .attendance-calendar-tag-rejected {
-    background: #dc2626 !important;
+    background: #1e2f42 !important;
     text-decoration: line-through;
 }
 
@@ -3403,20 +3546,102 @@ body:has(main .chat-messages-area) main {
     color: var(--muted);
 }
 
+/* Director Dashboard > ILDB headline + vitality chart panel */
+.ildb-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px 22px 18px;
+    margin-bottom: 20px;
+}
+
+.ildb-panel-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px 16px;
+    margin-bottom: 16px;
+}
+
+.ildb-panel-header h2 {
+    margin: 0;
+    font-size: 1.15em;
+}
+
+/* ildb-panels side by side (EGIDS Vitality / Bible Translation Status /
+   Language Status) -- auto-fit so 3 panels share a wide row, 2 share a
+   medium one, and it falls back to a single column once a column would get
+   too narrow for the vitality-row grid (140px label + track + 80px count)
+   to stay comfortable. */
+.ildb-panel-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    align-items: stretch;
+    gap: 20px;
+}
+
+.ildb-panel-row .ildb-panel {
+    margin-bottom: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+/* EGIDS Vitality has no donut, so it's naturally shorter than its two
+   neighbors (which do) -- stretching the card to match height (above) keeps
+   the row's bottom edge even; centering its bars in the leftover space
+   avoids a dead gap sitting under them. */
+.ildb-panel-row .ildb-vitality-chart {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.ildb-panel-sub {
+    font-size: 0.8em;
+    color: var(--muted);
+}
+
+.ildb-panel-subheading {
+    margin: 0 0 14px;
+    font-size: 0.95em;
+}
+
+.ildb-headline-stat {
+    position: relative;
+}
+
+.ildb-headline-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 7px;
+    border-radius: 50%;
+    vertical-align: middle;
+}
+
 /* Director Dashboard > ILDB vitality (EGIDS) bar chart */
 .ildb-vitality-chart {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    margin-bottom: 22px;
+    gap: 2px;
 }
 
 .ildb-vitality-row {
     display: grid;
-    grid-template-columns: 140px 1fr 70px;
+    grid-template-columns: 140px 1fr 80px;
     align-items: center;
     gap: 10px;
+    padding: 4px 6px;
+    margin: 0 -6px;
+    border-radius: 6px;
     font-size: 0.85em;
+    transition: background 0.15s ease;
+}
+
+.ildb-vitality-row:hover {
+    background: var(--row-hover);
 }
 
 .ildb-vitality-row-label {
@@ -3425,16 +3650,17 @@ body:has(main .chat-messages-area) main {
 
 .ildb-vitality-track {
     display: block;
-    height: 14px;
-    border-radius: 7px;
-    background: var(--border);
+    height: 12px;
+    border-radius: 6px;
+    background: var(--bg);
     overflow: hidden;
 }
 
 .ildb-vitality-fill {
     display: block;
     height: 100%;
-    border-radius: 7px;
+    /* square at the baseline (left), rounded only at the growing end */
+    border-radius: 0 4px 4px 0;
     transition: width 0.3s ease;
 }
 
@@ -3444,12 +3670,23 @@ body:has(main .chat-messages-area) main {
     font-variant-numeric: tabular-nums;
 }
 
+@media (max-width: 560px) {
+    .ildb-vitality-row {
+        grid-template-columns: 1fr;
+        gap: 4px;
+        padding: 8px 6px;
+    }
+    .ildb-vitality-row-count {
+        text-align: left;
+    }
+}
+
 /* Director Dashboard > ILDB family/zone/script breakdown lists */
 .ildb-breakdown-grid {
     display: grid;
     gap: 18px;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    margin-bottom: 10px;
+    margin-bottom: 20px;
 }
 
 .ildb-breakdown-card {
@@ -3476,22 +3713,93 @@ body:has(main .chat-messages-area) main {
     gap: 6px;
 }
 
-.ildb-breakdown-list li {
+.ildb-breakdown-row {
     display: flex;
     justify-content: space-between;
     gap: 10px;
     font-size: 0.85em;
 }
 
+.ildb-breakdown-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ildb-breakdown-name-group {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+
+/* Inline donuts (zone, scripture status, language status) -- rendered
+   directly on the page (server-computed slice geometry, see
+   apps/ildb/__init__.py's donut_slices), not behind a click. Identity comes
+   from the list/bars already shown below each one (plus the native <title>
+   hover tooltip per slice). */
+.ildb-inline-donut {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 16px;
+}
+
+.ildb-inline-donut .ildb-donut-svg {
+    width: 170px;
+    height: 170px;
+}
+
 .ildb-breakdown-list .ildb-breakdown-count {
+    flex-shrink: 0;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
 }
 
 .ildb-breakdown-more {
-    margin: 8px 0 0;
+    margin: 10px 0 0;
     font-size: 0.78em;
     color: var(--muted);
+}
+
+/* Senior Manager Dashboard's copy of this page still uses the old flat
+   <li><span>name</span><span class="ildb-breakdown-count">n</span></li>
+   markup (pre-redesign) -- keep it working unchanged, scoped away from the
+   Director Dashboard's new .ildb-breakdown-row markup. */
+.ildb-breakdown-list > li:not(.ildb-breakdown-row) {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.85em;
+}
+
+/* Director Dashboard > ILDB data-completeness meters */
+.ildb-completeness {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 16px;
+    margin-bottom: 14px;
+}
+
+.ildb-meter-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.78em;
+    color: var(--muted);
+    margin-bottom: 5px;
+}
+
+.ildb-meter-track {
+    display: block;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--bg);
+}
+
+.ildb-meter-fill {
+    display: block;
+    height: 100%;
+    border-radius: 0 4px 4px 0;
+    background: var(--accent);
 }
 
 /* Admin Dashboard > Server Status */

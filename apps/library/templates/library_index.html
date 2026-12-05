@@ -31,7 +31,6 @@
     <table id="booksTable" class="data-table" data-no-sort>
         <thead>
         <tr>
-            <th>SlNo</th>
             <th>No.</th>
             <th>Title</th>
             <th>Genre</th>
@@ -61,7 +60,6 @@
             "L_id": book["l_id"],
             "TOC Link": book["link_to_toc"],
         } | tojson }}'>
-            <td>{{ loop.index }}</td>
             <td>{{ book['id'] }}</td>
             <td>{{ book['title'] }}</td>
             <td>{{ book['genre'] }}</td>

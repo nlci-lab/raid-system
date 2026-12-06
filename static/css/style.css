@@ -4733,3 +4733,19 @@ a.pf-submit { display: inline-block; text-decoration: none; text-align: center; 
 .my-team-assign-btn { padding: 5px 12px; font-size: .82rem; }
 .todo-pill-assigned { background: #e4ddfa; color: #4a3a96; }
 .my-team-table .team-plan-note { max-width: 14rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Phones: the full-bleed table wrapper is sized in vw, and the wide table inside
+   it was stretching the whole page to 620px. Keep it inside the screen and let
+   the table scroll sideways instead. */
+@media (max-width: 640px) {
+    .table-wrap-bleed {
+        width: auto;
+        left: 0;
+        right: auto;
+        margin-left: 0;
+        margin-right: 0;
+        max-width: 100%;
+        /* sticky headers matter less on a phone than a page that scrolls sideways */
+        overflow-x: auto;
+    }
+}

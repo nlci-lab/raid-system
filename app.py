@@ -22,6 +22,7 @@ from apps.ildb import ildb
 from apps.levels import ANONYMOUS_LEVEL, SUB_LEVEL_LABELS, VIEWER_LEVEL, current_level, level_label, real_level, tier
 from apps.library import get_conn as _library_get_conn, library
 from apps.server_status import ERROR_LOG_PATH
+from apps.survey_tools import survey_tools
 from apps.todo import todo
 
 app = Flask(__name__)
@@ -64,6 +65,7 @@ app.register_blueprint(ildb)
 app.register_blueprint(access)
 app.register_blueprint(guide)
 app.register_blueprint(todo)
+app.register_blueprint(survey_tools)
 
 
 @app.errorhandler(403)

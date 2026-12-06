@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block title %}RAIDsystem — My Week{% endblock %}
+{% block breadcrumb %}<a href="/">Home</a> / My Week{% endblock %}
+
+{% macro task_row(t, n) %}
+<li class="todo-item priority-{{ t.priority }} status-{{ t.status|replace(' ', '-')|lower }}{{ ' is-done' if t.done }}{{ ' is-overdue' if t.overdue }}" data-id="{{ t.id }}">
+    <form class="todo-toggle-form" method="post" action="{{ url_for('todo.toggle', task_id=t.id) }}">
+        <input type="hidden" name="week" value="{{ monday }}">
+        <button type="submit" class="todo-check" role="checkbox" aria-checked="{{ 'true' if t.done else 'false' }}"
+                aria-label="{{ 'Mark not done' if t.done else 'Mark done' }}: {{ t.title }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+        </button>
+    </form>
+    <div class="todo-body">
+        <span class="todo-title"><span class="todo-id">{{ n }}</span>{{ t.title }}</span>
+        {% if t.notes %}<span class="todo-note">{{ t.notes }}</span>{% endif %}
+        {% if t.assigned_by %}<span class="todo-tags"><span class="todo-pill todo-pill-assigned" title="{{ t.assigned_by }}">Assigned by {{ t.assigned_by_name }}</span></span>{% endif %}
+        {% if t.priority != 2 %}<span class="todo-tags"><span class="todo-pill todo-pill-p{{ t.priority }}">{{ t.priority_label }} priority</span></span>{% endif %}
+    </div>
+    <div class="todo-due" data-label="Due date">
+        {% if t.due_label %}<span class="todo-due-date">{{ t.due_label }}</span>{% if t.overdue %}<span class="todo-pill todo-pill-overdue">Overdue</span>{% endif %}{% else %}<span class="todo-due-none">—</span>{% endif %}
+    </div>
+    <div class="todo-status-cell" data-label="Status">
+        <select class="todo-status-select" data-url="{{ url_for('todo.set_status', task_id=t.id) }}" aria-label="Status of {{ t.title }}">
+            {% for st in statuses %}<option value="{{ st }}" {{ 'selected' if st == t.status }}>{{ st }}</option>{% endfor %}
+        </select>
+    </div>
+    <div class="todo-actions">
+        <button type="button" class="todo-icon-btn todo-edit-btn"{{ ' hidden' if t.assigned_by }} title="Edit" aria-label="Edit {{ t.title }}"
+                data-id="{{ t.id }}" data-title="{{ t.title }}" data-notes="{{ t.notes }}"
+                data-due="{{ t.day }}" data-priority="{{ t.priority }}" data-status="{{ t.status }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
+        {% if not t.assigned_by %}
+        <form method="post" action="{{ url_for('todo.delete', task_id=t.id) }}" data-confirm="Delete this task?">
+            <input type="hidden" name="week" value="{{ monday }}">
+            <button type="submit" class="todo-icon-btn todo-delete-btn" title="Delete" aria-label="Delete {{ t.title }}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>
+            </button>
+        </form>
+        {% endif %}
+    </div>
+</li>
+{% endmacro %}
+
+{% block content %}
+<div class="todo-page" data-week="{{ monday }}">
+
+    <div class="todo-head">
+        <div>
+            <h2>My Week</h2>
+            <p class="todo-sub">
+                {% if relation == 'current' %}This week{% elif relation == 'past' %}A past week{% else %}An upcoming week{% endif %}
+                · <strong>{{ label }}</strong>
+            </p>
+        </div>
+        <div class="todo-head-actions">
+        <button type="button" class="todo-add-btn todo-add-open" id="todoAddOpen">+ Add work</button>
+        <nav class="todo-week-nav" aria-label="Choose week">
+            <a class="todo-nav-btn" href="{{ url_for('todo.index', week=prev_week) }}" aria-label="Previous week">&#8249;</a>
+            {% if not is_this_week %}
+            <a class="todo-nav-btn todo-nav-today" href="{{ url_for('todo.index') }}">This week</a>
+            {% endif %}
+            <a class="todo-nav-btn" href="{{ url_for('todo.index', week=next_week) }}" aria-label="Next week">&#8250;</a>
+        </nav>
+        </div>
+    </div>
+
+    <section class="todo-summary" aria-label="Progress">
+        <div class="todo-progress-text">
+            <span class="todo-progress-count" id="todoProgressText">
+                {% if progress.total %}{{ progress.done }} of {{ progress.total }} done{% else %}No tasks yet{% endif %}
+            </span>
+            <span class="todo-progress-pct" id="todoProgressPct">{{ progress.pct }}%</span>
+        </div>
+        <div class="todo-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress.pct }}" id="todoProgressBar">
+            <div class="todo-progress-fill" id="todoProgressFill" style="width: {{ progress.pct }}%"></div>
+        </div>
+        <div class="todo-summary-actions">
+            {% if carry_over_count %}
+            <form method="post" action="{{ url_for('todo.carry_over') }}">
+                <input type="hidden" name="week" value="{{ monday }}">
+                <button type="submit" class="todo-link-btn">&#8631; Bring over {{ carry_over_count }} unfinished from last week</button>
+            </form>
+            {% endif %}
+            <form method="post" action="{{ url_for('todo.clear_done') }}" id="todoClearDoneForm" data-confirm="Remove all completed tasks from this week?"{{ '' if progress.done else ' hidden' }}>
+                <input type="hidden" name="week" value="{{ monday }}">
+                <button type="submit" class="todo-link-btn">Clear completed</button>
+            </form>
+            <label class="todo-hide-done"><input type="checkbox" id="todoHideDone"> Hide completed</label>
+        </div>
+    </section>
+
+    <section class="todo-sheet" aria-label="Week plan">
+        <div class="todo-sheet-head" aria-hidden="true">
+            <span></span>
+            <span>Role / work</span>
+            <span>Due date</span>
+            <span>Actual status</span>
+            <span></span>
+        </div>
+        <ul class="todo-list">
+            {% for t in tasks %}{{ task_row(t, loop.index) }}{% else %}
+            <li class="todo-empty" id="todoEmpty">Nothing planned for this week yet. Press “+ Add work” to add your first item.</li>
+            {% endfor %}
+        </ul>
+    </section>
+
+    <dialog id="todoAddDialog" class="todo-dialog">
+        <form method="post" action="{{ url_for('todo.add') }}" class="todo-edit-form">
+            <input type="hidden" name="week" value="{{ monday }}">
+            <h3>Add work</h3>
+            <p class="todo-dialog-sub">For the week of {{ label }}</p>
+            <label>Role / work
+                <input type="text" name="title" maxlength="200" required autocomplete="off" placeholder="What needs doing?">
+            </label>
+            <label>Note
+                <textarea name="notes" rows="3" maxlength="1000" placeholder="Optional: details, links, who to ask…"></textarea>
+            </label>
+            <div class="todo-edit-row">
+                <label>Due date
+                    <input type="date" name="due" value="{{ default_due }}">
+                </label>
+                <label>Actual status
+                    <select name="status">
+                        {% for st in statuses %}<option value="{{ st }}">{{ st }}</option>{% endfor %}
+                    </select>
+                </label>
+            </div>
+            <label>Priority
+                <select name="priority">
+                    {% for value, name in priorities.items() %}<option value="{{ value }}" {{ 'selected' if value == 2 }}>{{ name }}</option>{% endfor %}
+                </select>
+            </label>
+            <div class="todo-edit-actions">
+                <button type="button" class="todo-link-btn" id="todoAddCancel">Cancel</button>
+                <button type="submit" class="todo-add-btn">Add work</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="todoEditDialog" class="todo-dialog">
+        <form method="post" id="todoEditForm" class="todo-edit-form">
+            <input type="hidden" name="week" value="{{ monday }}">
+            <h3>Edit task</h3>
+            <label>Role / work
+                <input type="text" name="title" maxlength="200" required>
+            </label>
+            <label>Note
+                <textarea name="notes" rows="3" maxlength="1000"></textarea>
+            </label>
+            <div class="todo-edit-row">
+                <label>Due date
+                    <input type="date" name="due">
+                </label>
+                <label>Actual status
+                    <select name="status">
+                        {% for st in statuses %}<option value="{{ st }}">{{ st }}</option>{% endfor %}
+                    </select>
+                </label>
+            </div>
+            <label>Priority
+                <select name="priority">
+                    {% for value, name in priorities.items() %}<option value="{{ value }}">{{ name }}</option>{% endfor %}
+                </select>
+            </label>
+            <div class="todo-edit-actions">
+                <button type="button" class="todo-link-btn" id="todoEditCancel">Cancel</button>
+                <button type="submit" class="todo-add-btn">Save</button>
+            </div>
+        </form>
+    </dialog>
+</div>
+<script src="{{ url_for('static', filename='js/todo.js') }}" defer></script>
+{% endblock %}

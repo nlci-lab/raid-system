@@ -9,6 +9,8 @@ from apps.audit import log_action
 from apps.db import ATTENDANCE_DB, USERS_DB
 from apps.ildb import health_snapshot as ildb_health_snapshot
 from apps.library import usage_summary as library_usage_summary
+from apps.todo import (PRIORITIES, STATUSES, TITLE_MAX, NOTE_MAX, assign_task, open_assigned_counts,
+                       team_week, week_summary)
 from apps.levels import MANAGER_LEVEL, current_level, tier
 
 attendance = Blueprint("attendance", __name__, template_folder="templates")
@@ -49,6 +51,13 @@ SCHEMA = """
         marked_by TEXT,
         marked_at TEXT NOT NULL,
         UNIQUE(user_id, date)
+    );
+    CREATE TABLE IF NOT EXISTS team_members (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        manager_email TEXT NOT NULL,
+        member_email TEXT NOT NULL,
+        added_at TEXT NOT NULL,
+        UNIQUE(manager_email, member_email)
     );
     CREATE TABLE IF NOT EXISTS leave_balances (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -547,7 +556,143 @@ def manager_dashboard():
         today_summary=today_summary, pending_count=pending_count,
         ildb=ildb_health_snapshot(),
         library=library_usage_summary(),
+        team_plan=team_week(request.args.get("week")),
+        task_priorities=PRIORITIES,
+        **_my_team_context(),
     )
+
+
+def _my_team_context():
+    """Data for the RAID Manager Dash "My team" tab: the people this manager
+    has put on their own team, with today's attendance, this week's plan and
+    any leave/WFH requests still waiting on a decision."""
+    me = (session.get("user_email") or "").lower()
+    today = date.today().isoformat()
+    conn = get_conn()
+    members = conn.execute(
+        """
+        SELECT users.users.id AS user_id, users.users.name AS name, lower(users.users.email) AS email,
+               users.users.level AS level
+        FROM team_members
+        JOIN users.users ON lower(users.users.email) = team_members.member_email
+        WHERE team_members.manager_email = ?
+        ORDER BY users.users.name COLLATE NOCASE
+        """,
+        (me,),
+    ).fetchall()
+    team = []
+    for m in members:
+        att = conn.execute(
+            "SELECT status, leave_type, work_location, approval_status FROM attendance WHERE user_id = ? AND date = ?",
+            (m["user_id"], today),
+        ).fetchone()
+        pending = conn.execute(
+            "SELECT COUNT(*) FROM attendance WHERE user_id = ? AND approval_status = 'pending'",
+            (m["user_id"],),
+        ).fetchone()[0]
+        if att is None:
+            today_label, today_key = "Not marked", "unmarked"
+        elif att["status"] == "present" and att["work_location"] == "wfh":
+            today_label, today_key = "WFH", "wfh"
+        elif att["status"] == "present":
+            today_label, today_key = "Present", "present"
+        elif att["status"] == "leave":
+            today_label, today_key = (att["leave_type"] or "Leave") + " leave", "leave"
+        else:
+            today_label, today_key = att["status"].title(), "absent"
+        team.append({
+            "name": m["name"] or m["email"], "email": m["email"], "level": m["level"],
+            "today_label": today_label, "today_key": today_key,
+            "pending": pending, "week": week_summary(m["email"]),
+        })
+    assigned = open_assigned_counts(me)
+    for row in team:
+        row["assigned_open"] = assigned.get(row["email"], 0)
+    taken = {m["email"] for m in members} | {me}
+    candidates = [
+        r for r in conn.execute(
+            "SELECT name, lower(email) AS email FROM users.users WHERE email IS NOT NULL AND level <= 4 "
+            "ORDER BY name COLLATE NOCASE"
+        ).fetchall() if r["email"] not in taken
+    ]
+    conn.close()
+    return {"my_team": team, "team_candidates": candidates}
+
+
+@attendance.route("/dashboard/raid-manager-dash/team/add", methods=["POST"])
+@manager_required
+def team_add():
+    me = (session.get("user_email") or "").lower()
+    member = (request.form.get("member") or "").strip().lower()
+    conn = get_conn()
+    exists = conn.execute("SELECT 1 FROM users.users WHERE lower(email) = ?", (member,)).fetchone()
+    if not member or member == me or not exists:
+        flash("Pick someone from the list to add to your team.", "error")
+    else:
+        conn.execute(
+            "INSERT OR IGNORE INTO team_members (manager_email, member_email, added_at) VALUES (?, ?, ?)",
+            (me, member, datetime.now().isoformat(timespec="seconds")),
+        )
+        conn.commit()
+        flash("Added to your team.", "info")
+    conn.close()
+    return redirect(url_for("attendance.manager_dashboard") + "#my-team")
+
+
+@attendance.route("/dashboard/raid-manager-dash/team/assign", methods=["POST"])
+@manager_required
+def team_assign():
+    """A manager hands a task to someone on their own team; it shows up in
+    that person's My Week, marked as assigned."""
+    me = (session.get("user_email") or "").lower()
+    member = (request.form.get("member") or "").strip().lower()
+    title = " ".join((request.form.get("title") or "").split())
+    notes = (request.form.get("notes") or "").strip()
+    due = (request.form.get("due") or "").strip()
+    try:
+        priority = int(request.form.get("priority", 2))
+    except ValueError:
+        priority = 2
+    if priority not in PRIORITIES:
+        priority = 2
+    back = redirect(url_for("attendance.manager_dashboard") + "#my-team")
+
+    conn = get_conn()
+    on_team = conn.execute(
+        "SELECT 1 FROM team_members WHERE manager_email = ? AND member_email = ?", (me, member)
+    ).fetchone()
+    conn.close()
+    if not on_team:
+        flash("You can only assign tasks to people on your team.", "error")
+        return back
+    if not title:
+        flash("Give the task a title.", "error")
+        return back
+    if len(title) > TITLE_MAX or len(notes) > NOTE_MAX:
+        flash("That title or note is too long.", "error")
+        return back
+    if due:
+        try:
+            date.fromisoformat(due)
+        except ValueError:
+            flash("That due date isn't a valid date.", "error")
+            return back
+    assign_task(member, me, title, notes, due, priority)
+    flash("Task assigned.", "info")
+    return back
+
+
+@attendance.route("/dashboard/raid-manager-dash/team/remove", methods=["POST"])
+@manager_required
+def team_remove():
+    me = (session.get("user_email") or "").lower()
+    member = (request.form.get("member") or "").strip().lower()
+    conn = get_conn()
+    conn.execute("DELETE FROM team_members WHERE manager_email = ? AND member_email = ?", (me, member))
+    conn.commit()
+    conn.close()
+    flash("Removed from your team.", "info")
+    return redirect(url_for("attendance.manager_dashboard") + "#my-team")
 
 
 @attendance.route("/attendance/request/<int:record_id>/approve", methods=["POST"])

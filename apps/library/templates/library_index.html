@@ -62,13 +62,13 @@
         } | tojson }}'>
             <td>{{ book['id'] }}</td>
             <td>{{ book['title'] }}</td>
-            <td>{{ book['genre'] }}</td>
-            <td>{{ book['series'] }}</td>
-            <td>{{ book['publish_year'] }}</td>
-            <td>{{ book['author'] }}</td>
-            <td>{{ book['volume'] }}</td>
-            <td>{{ book['library_id'] }}</td>
-            <td>{{ book['l_id'] }}</td>
+            <td>{{ book['genre'] if book['genre'] is not none else '' }}</td>
+            <td>{{ book['series'] if book['series'] is not none else '' }}</td>
+            <td>{{ book['publish_year'] if book['publish_year'] is not none else '' }}</td>
+            <td>{{ book['author'] if book['author'] is not none else '' }}</td>
+            <td>{{ book['volume'] if book['volume'] is not none else '' }}</td>
+            <td>{{ book['library_id'] if book['library_id'] is not none else '' }}</td>
+            <td>{{ book['l_id'] if book['l_id'] is not none else '' }}</td>
             <td>{% if book['link_to_toc'] %}<a href="{{ book['link_to_toc'] }}" target="_blank" rel="noopener">View TOC</a>{% endif %}</td>
         </tr>
         {% endfor %}

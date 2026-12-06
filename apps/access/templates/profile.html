@@ -2,54 +2,146 @@
 {% block title %}RAIDsystem — Profile{% endblock %}
 {% block breadcrumb %}<a href="/">Home</a> / Profile{% endblock %}
 {% block content %}
-<h2>Profile</h2>
-<div class="auth-card profile-card">
-    {% if user %}
-    {% set display_name = user['name'] or user['email'] or email %}
-    <div class="profile-header">
-        <div class="profile-avatar" aria-hidden="true">{{ (display_name or '?')[:1] | upper }}</div>
-        <div class="profile-header-info">
-            <div class="profile-name-row">
-                <h3 class="profile-name">{{ user['name'] or 'Unnamed user' }}</h3>
-                <span class="profile-badge">lvl-{{ '%g' % level }} ({{ level_label(level) }})</span>
-            </div>
-            <p class="profile-email">{{ user['email'] or email }}</p>
-        </div>
+<div class="pf-page">
+{% if user %}
+{% set display_name = user['name'] or user['email'] or email %}
+{% set nav_tier = nav_current_level | int %}
+
+<section class="pf-hero">
+    <div class="pf-avatar" aria-hidden="true">{{ (display_name or '?')[:1] | upper }}</div>
+    <div class="pf-hero-info">
+        <h2 class="pf-name">{{ user['name'] or 'Unnamed user' }}</h2>
+        <p class="pf-email">{{ user['email'] or email }}</p>
+        <span class="pf-level">lvl-{{ '%g' % level }} · {{ level_label(level) }}</span>
     </div>
-    <dl class="profile-details">
-        <div class="profile-detail">
-            <dt>User ID</dt>
-            <dd>{{ user['id'] }}</dd>
-        </div>
-        <div class="profile-detail">
-            <dt>Library code</dt>
-            <dd>{{ user['library_code'] or '—' }}</dd>
-        </div>
-    </dl>
-    {% else %}
-    <p>No user record found for {{ email }}.</p>
-    {% endif %}
-    <div class="profile-footer">
-        <a class="logout-link" href="{{ url_for('auth.logout') }}">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-                <polyline points="16 17 21 12 16 7"></polyline>
-                <line x1="21" y1="12" x2="9" y2="12"></line>
-            </svg>
-            Log out
-        </a>
+    <a class="pf-logout" href="{{ url_for('auth.logout') }}">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+        Log out
+    </a>
+</section>
+
+<div class="pf-grid">
+    <div class="pf-col">
+        {% if nav_tier <= 5 %}
+        <section class="pf-card pf-week">
+            <header class="pf-card-head">
+                <h3>This week</h3>
+                <span class="pf-card-sub">{{ week.label }}</span>
+            </header>
+            {% if week.total %}
+            <div class="pf-week-row">
+                <span class="pf-week-count">{{ week.done }} of {{ week.total }} done</span>
+                <span class="pf-week-pct">{{ week.pct }}%</span>
+            </div>
+            <div class="pf-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ week.pct }}"><span style="width: {{ week.pct }}%"></span></div>
+            {% if week.overdue %}<p class="pf-week-over">{{ week.overdue }} overdue</p>{% endif %}
+            {% else %}
+            <p class="pf-muted">Nothing planned for this week yet.</p>
+            {% endif %}
+            <a class="pf-link-btn" href="{{ url_for('todo.index') }}">Open weekly plan &rarr;</a>
+        </section>
+        {% endif %}
+
+        {% if my_books is not none %}
+        <section class="pf-card">
+            <header class="pf-card-head">
+                <h3>My books</h3>
+                <a class="pf-card-link" href="/library?tab=loans">Library &rarr;</a>
+            </header>
+            <h4 class="pf-subhead">In hand <span class="pf-count">{{ my_books.in_hand|length }}</span></h4>
+            {% for b in my_books.in_hand %}
+            <div class="pf-item">
+                <div class="pf-item-main">
+                    <span class="pf-item-title">{{ b.title }}</span>
+                    {% if b.author %}<span class="pf-item-sub">{{ b.author }}</span>{% endif %}
+                </div>
+                <span class="pf-item-meta">{% if b.expected_return_at %}return by {{ b.expected_return_at[:10] }}{% elif b.taken_at %}since {{ b.taken_at[:10] }}{% endif %}</span>
+            </div>
+            {% else %}
+            <p class="pf-empty">No books in hand.</p>
+            {% endfor %}
+            <h4 class="pf-subhead">Requested <span class="pf-count">{{ my_books.requested|length }}</span></h4>
+            {% for b in my_books.requested %}
+            <div class="pf-item">
+                <div class="pf-item-main">
+                    <span class="pf-item-title">{{ b.title }}</span>
+                    {% if b.author %}<span class="pf-item-sub">{{ b.author }}</span>{% endif %}
+                </div>
+                <span class="pf-item-meta pf-pill">awaiting approval</span>
+            </div>
+            {% else %}
+            <p class="pf-empty">No pending requests.</p>
+            {% endfor %}
+        </section>
+        {% endif %}
+
+        <section class="pf-card">
+            <header class="pf-card-head">
+                <h3>My blogs <span class="pf-count">{{ my_posts|length }}</span></h3>
+                <a class="pf-card-link" href="/blog">All posts &rarr;</a>
+            </header>
+            {% for post in my_posts %}
+            <a class="pf-item pf-item-link" href="{{ url_for('blog.view_post', post_id=post.id) }}">
+                <div class="pf-item-main">
+                    <span class="pf-item-title">{{ post.title }}</span>
+                </div>
+                <span class="pf-item-meta">{% if post.is_internal %}<span class="pf-pill">internal</span> {% endif %}{{ post.created_at[:10] }}</span>
+            </a>
+            {% else %}
+            <p class="pf-empty">You haven't written any posts yet.</p>
+            {% endfor %}
+        </section>
+    </div>
+
+    <div class="pf-col">
+        <section class="pf-card">
+            <header class="pf-card-head"><h3>Quick links</h3></header>
+            <div class="pf-quick">
+                {% if nav_tier <= 3 %}
+                <a class="pf-quick-btn" href="{{ url_for('attendance.index') }}">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>
+                    <span>Mark attendance</span>
+                </a>
+                {% endif %}
+                {% if nav_tier <= 5 %}
+                <a class="pf-quick-btn" href="{{ url_for('todo.index') }}">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/></svg>
+                    <span>Weekly plan</span>
+                </a>
+                {% endif %}
+                {% if nav_tier <= 4 %}
+                <a class="pf-quick-btn" href="/library">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>
+                    <span>Library</span>
+                </a>
+                {% endif %}
+                <a class="pf-quick-btn" href="/blog">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                    <span>Blog</span>
+                </a>
+            </div>
+        </section>
+        <section class="pf-card">
+            <header class="pf-card-head"><h3>Account</h3></header>
+            <dl class="pf-details">
+                <div><dt>User ID</dt><dd>{{ user['id'] }}</dd></div>
+                <div><dt>Member since</dt><dd>{{ (user['created_at'] or '—')[:10] }}</dd></div>
+                <div><dt>Last sign-in</dt><dd>{{ (user['last_login_at'] or '—')[:16] }}</dd></div>
+                <div><dt>Sign-ins</dt><dd>{{ user['login_count'] or 0 }}</dd></div>
+            </dl>
+        </section>
+
+        <section class="pf-card pf-access">
+            <div>
+                <h3>Need another section?</h3>
+                <p class="pf-muted">Ask an admin for access to something you can't open.</p>
+            </div>
+            <a class="pf-submit pf-access-btn" href="{{ url_for('access.request_access_page') }}">Request access</a>
+        </section>
     </div>
 </div>
-
-<div class="auth-card">
-    <h2>Request access</h2>
-    <p class="auth-hint">Need access to a section you don't have? Tell an admin why and they'll review it.</p>
-    <form method="post" action="{{ url_for('access.submit_request') }}" class="auth-form">
-        <label for="section">Which section?</label>
-        <input type="text" id="section" name="section" placeholder="e.g. Dashboard, Internal Database, Library..." required>
-        <label for="reason">Why do you need access?</label>
-        <textarea id="reason" name="reason" rows="4" placeholder="Explain why you need access..." required></textarea>
-        <button type="submit" class="auth-submit">Request permission</button>
-    </form>
+{% else %}
+<p>No user record found for {{ email }}.</p>
+{% endif %}
 </div>
 {% endblock %}

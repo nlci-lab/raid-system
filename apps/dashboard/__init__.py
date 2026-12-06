@@ -199,15 +199,14 @@ def senior_manager_dashboard():
 def add_user():
     name = request.form.get("name", "").strip()
     email = request.form.get("email", "").strip().lower() or None
-    library_code = request.form.get("library_code", "").strip() or None
     if not name:
         flash("Name is required.", "error")
     else:
         conn = sqlite3.connect(USERS_DB)
         try:
             conn.execute(
-                "INSERT INTO users (name, email, library_code) VALUES (?, ?, ?)",
-                (name, email, library_code),
+                "INSERT INTO users (name, email) VALUES (?, ?)",
+                (name, email),
             )
             conn.commit()
             flash(f"Added user {name}.", "info")

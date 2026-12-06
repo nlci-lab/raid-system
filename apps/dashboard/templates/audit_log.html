@@ -8,7 +8,7 @@
     <h2>Audit Log</h2>
     <p>Every write made by an admin or data manager, most recent first.</p>
     <div class="table-wrap">
-    <table class="data-table" id="auditTable">
+    <table class="data-table" id="auditTable"{{ ' data-no-search data-no-sort' if not entries else '' }}>
         <thead>
         <tr>
             <th>When</th>

@@ -142,6 +142,31 @@ def viewer_required(view):
     return wrapped
 
 
+def books_for_profile(email):
+    """Books this person holds right now ('issued') and books they have asked
+    for that are still awaiting a decision ('pending'), for the profile page."""
+    if not email:
+        return {"in_hand": [], "requested": []}
+    conn = get_conn()
+    user = conn.execute(
+        "SELECT id FROM users.users WHERE lower(email) = ?", (email.lower(),)
+    ).fetchone()
+    result = {"in_hand": [], "requested": []}
+    if user:
+        base = (
+            "SELECT loans.id, loans.status, loans.requested_at, loans.taken_at, loans.expected_return_at, "
+            "books.id AS book_id, books.title, books.author FROM loans "
+            "JOIN books ON books.id = loans.book_id "
+            "WHERE loans.requested_by = ? AND loans.status = ? "
+        )
+        result["in_hand"] = [dict(r) for r in conn.execute(
+            base + "AND loans.returned_at IS NULL ORDER BY loans.taken_at DESC, loans.id DESC", (user["id"], "issued"))]
+        result["requested"] = [dict(r) for r in conn.execute(
+            base + "ORDER BY loans.requested_at DESC, loans.id DESC", (user["id"], "pending"))]
+    conn.close()
+    return result
+
+
 def _pending_request_book_ids(conn, user):
     """Get the set of book_ids with pending requests by this user."""
     if not user:

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}RAIDsystem — Request access{% endblock %}
+{% block breadcrumb %}<a href="/">Home</a> / Request access{% endblock %}
+{% block content %}
+<div class="pf-page pf-narrow">
+    <section class="pf-card">
+        <header class="pf-card-head"><h3>Request access</h3></header>
+        <p class="pf-muted">Tell an admin which section you need and why. They'll review it and you'll be given access if it's approved.</p>
+        <form method="post" action="{{ url_for('access.submit_request') }}" class="pf-form">
+            <label for="section">Which section?</label>
+            <input type="text" id="section" name="section" value="{{ section }}" placeholder="e.g. Dashboard, Internal Database, Library..." required>
+            <label for="reason">Why do you need access?</label>
+            <textarea id="reason" name="reason" rows="5" placeholder="Explain why you need access..." required></textarea>
+            <button type="submit" class="pf-submit">Request permission</button>
+        </form>
+    </section>
+
+    {% if mine %}
+    <section class="pf-card" style="margin-top: 20px;">
+        <header class="pf-card-head"><h3>Your recent requests</h3></header>
+        {% for r in mine %}
+        <div class="pf-item">
+            <div class="pf-item-main">
+                <span class="pf-item-title">{{ r.section }}</span>
+                <span class="pf-item-sub">{{ r.requested_at[:10] }}</span>
+            </div>
+            <span class="pf-item-meta pf-pill pf-status-{{ r.status }}">{{ r.status }}</span>
+        </div>
+        {% endfor %}
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

@@ -100,7 +100,6 @@
     <form class="add-user-form" method="post" action="{{ url_for('dashboard.add_user') }}">
         <input type="text" name="name" placeholder="Name" required>
         <input type="email" name="email" placeholder="Email (optional)">
-        <input type="text" name="library_code" placeholder="Library code (optional)">
         <button type="submit">Add user</button>
     </form>
     <div class="table-wrap">
@@ -110,7 +109,6 @@
             <th>SlNo</th>
             <th>ID</th>
             <th>Name</th>
-            <th>Library Code</th>
             <th>Level</th>
         </tr>
         </thead>
@@ -120,7 +118,6 @@
             <td>{{ loop.index }}</td>
             <td>{{ user['id'] }}</td>
             <td>{{ user['name'] }}</td>
-            <td>{{ user['library_code'] or '' }}</td>
             <td>
                 {% if is_admin %}
                 <form class="role-form" method="post" action="{{ url_for('dashboard.update_level', user_id=user['id']) }}">

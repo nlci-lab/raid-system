@@ -8,6 +8,8 @@
     <button type="button" class="dashboard-top-tab" data-tab="database">Database</button>
     <button type="button" class="dashboard-top-tab" data-tab="attendance">Attendance</button>
     <button type="button" class="dashboard-top-tab" data-tab="library">Library</button>
+    <button type="button" class="dashboard-top-tab" data-tab="my-team">My team{% if my_team %} ({{ my_team|length }}){% endif %}</button>
+    <button type="button" class="dashboard-top-tab" data-tab="team-plan">Team weekly plan</button>
 </div>
 
 <div data-tab-pane="approvals">
@@ -301,5 +303,156 @@
 <p class="ai-bot-dash-note">
     <a href="{{ url_for('library.admin_panel') }}">Go to RAID Librarian Dash →</a>
 </p>
+</div>
+
+<div data-tab-pane="my-team" hidden>
+<div class="team-plan-head">
+    <div>
+        <h2>My team</h2>
+        <p class="todo-sub">The people you manage. Only you see your team list.</p>
+    </div>
+    {% if team_candidates %}
+    <form class="my-team-add" method="post" action="{{ url_for('attendance.team_add') }}">
+        <select name="member" required aria-label="Person to add">
+            <option value="" disabled selected>Add a person…</option>
+            {% for c in team_candidates %}<option value="{{ c.email }}">{{ c.name or c.email }}</option>{% endfor %}
+        </select>
+        <button type="submit" class="todo-add-btn">+ Add</button>
+    </form>
+    {% endif %}
+</div>
+
+{% if my_team %}
+<div class="table-wrap">
+<table class="data-table my-team-table" data-no-search data-no-sort>
+    <thead><tr><th>#</th><th>Name</th><th>Today</th><th>This week's plan</th><th>Requests</th><th>Assigned by me</th><th></th></tr></thead>
+    <tbody>
+    {% for m in my_team %}
+    <tr>
+        <td>{{ loop.index }}</td>
+        <td><strong>{{ m.name }}</strong><span class="team-plan-note">{{ m.email }}</span></td>
+        <td><span class="my-team-today today-{{ m.today_key }}">{{ m.today_label }}</span></td>
+        <td>
+            {% if m.week.total %}
+            {{ m.week.done }} of {{ m.week.total }} done{% if m.week.overdue %} · <span class="team-plan-over">{{ m.week.overdue }} overdue</span>{% endif %}
+            <span class="team-plan-bar" aria-hidden="true"><span style="width: {{ m.week.pct }}%"></span></span>
+            {% else %}<span class="team-plan-none">No plan yet</span>{% endif %}
+        </td>
+        <td>{% if m.pending %}<span class="todo-pill todo-pill-overdue">{{ m.pending }} pending</span>{% else %}—{% endif %}</td>
+        <td>{% if m.assigned_open %}{{ m.assigned_open }} open{% else %}<span class="team-plan-none">—</span>{% endif %}</td>
+        <td class="my-team-actions">
+            <button type="button" class="todo-add-btn my-team-assign-btn" data-member="{{ m.email }}" data-name="{{ m.name }}">Assign task</button>
+            <form method="post" action="{{ url_for('attendance.team_remove') }}" onsubmit="return confirm('Remove {{ m.name|e }} from your team?')">
+                <input type="hidden" name="member" value="{{ m.email }}">
+                <button type="submit" class="todo-icon-btn" title="Remove from my team" aria-label="Remove {{ m.name }} from my team">&times;</button>
+            </form>
+        </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% else %}
+<p class="ai-bot-dash-note">Your team is empty. Use “Add a person…” above to build it.</p>
+{% endif %}
+</div>
+
+<dialog id="assignDialog" class="todo-dialog">
+    <form method="post" action="{{ url_for('attendance.team_assign') }}" class="todo-edit-form">
+        <input type="hidden" name="member" id="assignMember">
+        <h3>Assign task</h3>
+        <p class="todo-dialog-sub">To <strong id="assignName"></strong> &middot; it appears in their My Week</p>
+        <label>Role / work
+            <input type="text" name="title" maxlength="200" required autocomplete="off" placeholder="What needs doing?">
+        </label>
+        <label>Note
+            <textarea name="notes" rows="3" maxlength="1000" placeholder="Optional: details, links…"></textarea>
+        </label>
+        <div class="todo-edit-row">
+            <label>Due date
+                <input type="date" name="due">
+            </label>
+            <label>Priority
+                <select name="priority">
+                    {% for value, label in task_priorities.items() %}<option value="{{ value }}" {{ 'selected' if value == 2 }}>{{ label }}</option>{% endfor %}
+                </select>
+            </label>
+        </div>
+        <div class="todo-edit-actions">
+            <button type="button" class="todo-link-btn" id="assignCancel">Cancel</button>
+            <button type="submit" class="todo-add-btn">Assign</button>
+        </div>
+    </form>
+</dialog>
+<script>
+(function () {
+    var d = document.getElementById("assignDialog");
+    if (!d) return;
+    document.addEventListener("click", function (e) {
+        var b = e.target.closest(".my-team-assign-btn");
+        if (!b) return;
+        document.getElementById("assignMember").value = b.dataset.member;
+        document.getElementById("assignName").textContent = b.dataset.name;
+        d.querySelector("form").reset();
+        document.getElementById("assignMember").value = b.dataset.member;
+        if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+        d.querySelector('[name="title"]').focus();
+    });
+    document.getElementById("assignCancel").addEventListener("click", function () { d.close(); });
+    d.addEventListener("click", function (e) { if (e.target === d) d.close(); });
+})();
+</script>
+
+<div data-tab-pane="team-plan" hidden>
+<div class="team-plan-head">
+    <div>
+        <h2>Team weekly plan</h2>
+        <p class="todo-sub">{{ 'This week' if team_plan.is_this_week else 'Week of' }} · <strong>{{ team_plan.label }}</strong></p>
+    </div>
+    <nav class="todo-week-nav" aria-label="Choose week">
+        <a class="todo-nav-btn" href="{{ url_for('attendance.manager_dashboard', week=team_plan.prev_week) }}#team-plan" aria-label="Previous week">&#8249;</a>
+        {% if not team_plan.is_this_week %}<a class="todo-nav-btn todo-nav-today" href="{{ url_for('attendance.manager_dashboard') }}#team-plan">This week</a>{% endif %}
+        <a class="todo-nav-btn" href="{{ url_for('attendance.manager_dashboard', week=team_plan.next_week) }}#team-plan" aria-label="Next week">&#8250;</a>
+    </nav>
+</div>
+
+<div class="library-headline">
+    <div class="library-headline-stat"><span class="library-headline-num">{{ team_plan.planned }}/{{ team_plan.people }}</span><span class="library-headline-label">people with a plan</span></div>
+    <div class="library-headline-stat"><span class="library-headline-num">{{ team_plan.total }}</span><span class="library-headline-label">work items</span></div>
+    <div class="library-headline-stat"><span class="library-headline-num" style="color:#4b6077">{{ team_plan.done }}</span><span class="library-headline-label">done ({{ team_plan.pct }}%)</span></div>
+    <div class="library-headline-stat"><span class="library-headline-num" style="color:#b3261e">{{ team_plan.overdue }}</span><span class="library-headline-label">overdue</span></div>
+</div>
+
+{% for p in team_plan.team %}
+<details class="team-plan-person{{ ' is-me' if p.is_me }}">
+    <summary>
+        <span class="team-plan-chevron" aria-hidden="true">&gt;</span>
+        <span class="team-plan-name">{{ p.name }}{% if p.is_me %} <span class="team-plan-you">you</span>{% endif %}</span>
+        <span class="team-plan-meta">
+            {% if p.total %}{{ p.done }} of {{ p.total }} done{% if p.overdue %} · <span class="team-plan-over">{{ p.overdue }} overdue</span>{% endif %}{% else %}<span class="team-plan-none">No plan yet</span>{% endif %}
+        </span>
+        <span class="team-plan-bar" aria-hidden="true"><span style="width: {{ p.pct }}%"></span></span>
+    </summary>
+    {% if p.tasks %}
+    <div class="table-wrap">
+        <table class="data-table team-plan-table" data-no-search data-no-sort>
+            <thead><tr><th>#</th><th>Role / work</th><th>Due date</th><th>Actual status</th></tr></thead>
+            <tbody>
+            {% for t in p.tasks %}
+            <tr class="{{ 'is-done' if t.done }}">
+                <td>{{ loop.index }}</td>
+                <td>{{ t.title }}{% if t.notes %}<span class="team-plan-note">{{ t.notes }}</span>{% endif %}{% if t.priority == 1 %} <span class="todo-pill todo-pill-p1">High priority</span>{% endif %}</td>
+                <td>{{ t.due_label or '—' }}{% if t.overdue %} <span class="todo-pill todo-pill-overdue">Overdue</span>{% endif %}</td>
+                <td><span class="team-plan-status status-{{ t.status|replace(' ', '-')|lower }}">{{ t.status }}</span></td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</details>
+{% else %}
+<p class="ai-bot-dash-note">No staff accounts found.</p>
+{% endfor %}
 </div>
 {% endblock %}

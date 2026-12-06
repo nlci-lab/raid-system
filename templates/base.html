@@ -14,24 +14,21 @@
 </head>
 <body>
     <header class="site-header">
-        <a href="/" class="site-header-brand"><h1>RAIDsystem</h1><span class="version-badge">v{{ app_version }}</span></a>
-        <div class="header-right">
-            <div class="breadcrumb">{% block breadcrumb %}{% endblock %}</div>
+        <div class="site-header-bar">
+            <a href="/" class="site-header-brand" aria-label="RAIDsystem home">
+                <span class="brand-mark" aria-hidden="true">R</span>
+                <span class="brand-text"><h1>RAID<span>system</span></h1><span class="version-badge">v{{ app_version }}</span></span>
+            </a>
             {% if session.get('logged_in') %}
             <div class="portal-search">
-                <input type="search" id="portalSearchInput" class="portal-search-input" placeholder="Search books, posts, people&hellip;" autocomplete="off">
+                <svg class="portal-search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+                <input type="search" id="portalSearchInput" class="portal-search-input" placeholder="Search books, posts, people&hellip;" autocomplete="off" aria-label="Search">
                 <div id="portalSearchResults" class="portal-search-results" hidden></div>
             </div>
             <div class="user-info">
-                <a class="user-icon" href="{{ url_for('access.profile') }}" title="{{ session.get('user_email') }}" aria-label="Profile">
-                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <circle cx="12" cy="8" r="4"></circle>
-                        <path d="M4 20c0-4.4 3.6-8 8-8s8 3.6 8 8"></path>
-                    </svg>
-                </a>
                 {% if nav_is_dev %}
                 <form class="view-as-form" method="post" action="{{ url_for('dashboard.set_view_as') }}">
-                    <select name="level" onchange="this.form.submit()">
+                    <select name="level" onchange="this.form.submit()" aria-label="View as level">
                         <option value="__reset__" {% if not nav_viewing_as %}selected{% endif %}>real: lvl-{{ '%g' % nav_real_level }} ({{ nav_level_label(nav_real_level) }})</option>
                         {% for lvl in nav_view_as_levels %}
                         <option value="{{ '%g' % lvl }}" {% if nav_viewing_as and nav_current_level == lvl %}selected{% endif %}>view as lvl-{{ '%g' % lvl }} ({{ nav_level_label(lvl) }})</option>
@@ -41,9 +38,13 @@
                 {% else %}
                 <span class="level-badge">lvl-{{ '%g' % nav_current_level }} ({{ nav_level_label(nav_current_level) }})</span>
                 {% endif %}
+                <a class="user-icon" href="{{ url_for('access.profile') }}" title="{{ session.get('user_email') }}" aria-label="Profile">
+                    <span class="user-avatar">{{ (session.get('user_email') or '?')[0]|upper }}</span>
+                </a>
             </div>
             {% endif %}
         </div>
+        <div class="site-header-crumbs"><div class="breadcrumb">{% block breadcrumb %}{% endblock %}</div></div>
     </header>
     <main>
         {% block content %}{% endblock %}

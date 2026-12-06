@@ -8,7 +8,11 @@ from functools import wraps
 from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
 
 from apps.audit import log_action
+from apps.auth import login_required
 from apps.db import USERS_DB
+from apps.blog import posts_by_author
+from apps.library import books_for_profile
+from apps.todo import week_summary
 from apps.levels import MANAGER_LEVEL, VIEWER_LEVEL, current_level, level_label, tier
 
 access = Blueprint("access", __name__, template_folder="templates")
@@ -59,7 +63,26 @@ def profile():
     level = current_level()
     if not user or level is None or tier(level) > VIEWER_LEVEL:
         abort(403)
-    return render_template("profile.html", user=user, email=email, level=level, level_label=level_label)
+    return render_template("profile.html", user=user, email=email, level=level, level_label=level_label,
+                           week=week_summary(email), my_posts=posts_by_author(email),
+                           my_books=books_for_profile(email) if tier(level) <= 4 else None)
+
+
+@access.route("/request-access")
+@login_required
+def request_access_page():
+    """Stand-alone page, reachable from anywhere (the profile, the Access
+    Denied page, ...). No level check on purpose: the people who need it most
+    are the ones the rest of the app has locked out. ?section= pre-fills the
+    "which section" box."""
+    conn = get_conn()
+    mine = conn.execute(
+        "SELECT section, reason, status, requested_at FROM access_requests "
+        "WHERE lower(user_email) = ? ORDER BY requested_at DESC, id DESC LIMIT 10",
+        (session.get("user_email", "").lower(),),
+    ).fetchall()
+    conn.close()
+    return render_template("request_access.html", section=request.args.get("section", "").strip()[:120], mine=mine)
 
 
 @access.route("/access-requests", methods=["POST"])
@@ -68,7 +91,7 @@ def submit_request():
     reason = request.form.get("reason", "").strip()
     if not reason:
         flash("Please describe why you need access before submitting.", "error")
-        return redirect(request.referrer or url_for("hello"))
+        return redirect(request.referrer or url_for("access.request_access_page"))
 
     conn = get_conn()
     conn.execute(
@@ -79,7 +102,7 @@ def submit_request():
     conn.commit()
     conn.close()
     flash("Your request has been sent to an admin for review.", "info")
-    return redirect(url_for("hello"))
+    return redirect(url_for("access.request_access_page"))
 
 
 @access.route("/access-requests/<int:request_id>/resolve", methods=["POST"])

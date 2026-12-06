@@ -22,6 +22,7 @@ from apps.ildb import ildb
 from apps.levels import ANONYMOUS_LEVEL, SUB_LEVEL_LABELS, VIEWER_LEVEL, current_level, level_label, real_level, tier
 from apps.library import get_conn as _library_get_conn, library
 from apps.server_status import ERROR_LOG_PATH
+from apps.todo import todo
 
 app = Flask(__name__)
 app.secret_key = SECRET_KEY
@@ -62,12 +63,18 @@ app.register_blueprint(blog)
 app.register_blueprint(ildb)
 app.register_blueprint(access)
 app.register_blueprint(guide)
+app.register_blueprint(todo)
 
 
 @app.errorhandler(403)
 def forbidden(e):
     flash("You are not allowed to access this section.", "error")
     return render_template("403.html"), 403
+
+
+@app.errorhandler(404)
+def not_found(e):
+    return render_template("404.html"), 404
 
 
 @app.errorhandler(500)

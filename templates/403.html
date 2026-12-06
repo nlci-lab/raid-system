@@ -3,6 +3,7 @@
 {% block breadcrumb %}<a href="/">Home</a> / Access Denied{% endblock %}
 {% block content %}
 <div class="auth-card not-allowed-card">
-    <p class="auth-hint">To request access, go to your <a href="{{ url_for('access.profile') }}">profile</a>.</p>
+    <p class="auth-hint">You don't have access to this page.</p>
+    <a class="auth-submit-link" href="{{ url_for('access.request_access_page', section=request.path) }}">Request access</a>
 </div>
 {% endblock %}

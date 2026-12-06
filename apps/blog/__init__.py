@@ -150,6 +150,20 @@ def get_name_map():
     return {row["email"]: row["name"] for row in rows}
 
 
+def posts_by_author(email):
+    """The signed-in person's own posts, newest first (for the profile page)."""
+    if not email:
+        return []
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT id, title, is_internal, created_at FROM posts "
+        "WHERE lower(author_email) = ? ORDER BY created_at DESC",
+        (email.lower(),),
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
 def _can_manage(email):
     """email is always the current session user in practice — kept as a
     param for API clarity, but the check is against current_level()."""
@@ -201,6 +215,17 @@ def _save_attachments(conn, post_id, files):
         )
 
 
+def _plain_excerpt_text(markdown_text):
+    """Markdown -> one line of plain text for the post-card preview, so cards
+    don't show raw '#', '**', backticks or list dashes."""
+    text = re.sub(r"```.*?```", " ", markdown_text, flags=re.S)
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"^\s{0,3}(#{1,6}|[-*+]|\d+\.|>)\s+", "", text, flags=re.M)
+    text = re.sub(r"[*_`~]+", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
 @blog.route("/blog")
 def index():
     email = session.get("user_email")
@@ -219,7 +244,8 @@ def index():
     for row in rows:
         post = dict(row)
         body = read_post_body(row["filename"])
-        post["excerpt"] = body[:180] + ("…" if len(body) > 180 else "")
+        plain = _plain_excerpt_text(body)
+        post["excerpt"] = plain[:180] + ("…" if len(plain) > 180 else "")
         posts.append(post)
 
     return render_template("blog_index.html", posts=posts, name_map=get_name_map(), is_admin=_can_manage(email))

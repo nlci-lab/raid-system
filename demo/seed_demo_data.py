@@ -36,21 +36,21 @@ from apps import attendance as attendance_mod  # noqa: E402
 from apps import blog as blog_mod  # noqa: E402
 from apps import chat as chat_mod  # noqa: E402
 from apps import library as library_mod  # noqa: E402
+from apps import roles as roles_mod  # noqa: E402
 from apps import todo as todo_mod  # noqa: E402
 from apps.auth import _ensure_user_detail_columns  # noqa: E402
 from apps.db import AI_CHAT_DB, DB_DIR, ILDB_DB, USERS_DB  # noqa: E402
 
-DEMO_DOMAIN = "demo.raid.test"
+DEMO_DOMAIN = "nlife.in"  # version 6: staff are @nlife.in; demo people are told apart by a "demo." prefix
+OUTSIDER_DOMAIN = "example.org"
 DEMO_PASSWORD = "12345678"  # local demo only
 RNG = random.Random(20261206)  # fixed seed -> same demo data every run
 TODAY = date(2026, 12, 4)  # a Friday; "today" for the generated history
 
 STAFF = [
-    # name, level
-    ("Asha Verma", 1.1),
-    ("Rohan Iyer", 1.2),
-    ("Meera Nair", 1.3),
-    ("Daniel Joseph", 2.0),
+    # name, level (the level is only a label here: version 6 works the real
+    # level out from the e-mail address and the RAID member list, see
+    # apps/roles.py; the demo RAID members are added to teams in seed_roles)
     ("Priya Menon", 3.0),
     ("Kiran Das", 3.0),
     ("Tomas George", 3.0),
@@ -61,13 +61,27 @@ STAFF = [
     ("Guest Reader", 5.0),
 ]
 
+# The shared role mailboxes (apps/roles.py ROLE_MAILBOXES), as demo accounts.
+ROLE_ACCOUNTS = [
+    ("RAID Admin", "raid_admin@nlife.in"),
+    ("RAID Director", "raid_director@nlife.in"),
+    ("RAID Senior Manager", "raid_senior_manager@nlife.in"),
+    ("RAID Manager", "raid_manager@nlife.in"),
+]
+MANAGER_EMAIL = "raid_manager@nlife.in"
+
+DEMO_TEAMS = {
+    "Language Survey": ["priya.menon", "kiran.das", "tomas.george"],
+    "Documentation": ["priya.menon", "lakshmi.rao", "samuel.thomas"],  # Priya works in two teams
+}
+
 
 def now_str(dt=None):
     return (dt or datetime(2026, 12, 4, 10, 0)).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def demo_emails():
-    return [f"{n.lower().replace(' ', '.')}@{DEMO_DOMAIN}" for n, _ in STAFF]
+    return [f"demo.{n.lower().replace(' ', '.')}@{OUTSIDER_DOMAIN if lvl >= 5 else DEMO_DOMAIN}" for n, lvl in STAFF]
 
 
 # --------------------------------------------------------------------------
@@ -76,9 +90,9 @@ def demo_emails():
 def reset_users(conn):
     emails = demo_emails()
     ids = [r[0] for r in conn.execute(
-        "SELECT id FROM users WHERE email LIKE ?", (f"%@{DEMO_DOMAIN}",))]
-    conn.execute("DELETE FROM users WHERE email LIKE ?", (f"%@{DEMO_DOMAIN}",))
-    conn.execute("DELETE FROM access_requests WHERE user_email LIKE ?", (f"%@{DEMO_DOMAIN}",))
+        "SELECT id FROM users WHERE email LIKE 'demo.%@nlife.in' OR email LIKE 'demo.%@example.org'")]
+    conn.execute("DELETE FROM users WHERE email LIKE 'demo.%@nlife.in' OR email LIKE 'demo.%@example.org'")
+    conn.execute("DELETE FROM access_requests WHERE user_email LIKE 'demo.%@nlife.in' OR user_email LIKE 'demo.%@example.org'")
     conn.commit()
     return ids, emails
 
@@ -102,10 +116,16 @@ def seed_users():
             (name, email, level, created, now_str(datetime(2026, 12, 3, 9, 5)),
              RNG.randint(8, 140), pw),
         )
+    for i, (name, email) in enumerate(ROLE_ACCOUNTS, start=1):
+        conn.execute(
+            "INSERT OR IGNORE INTO users (name, email, level, created_at, last_login_at, login_count, password_hash) "
+            "VALUES (?, ?, 4.0, ?, ?, ?, ?)",
+            (name, email, now_str(datetime(2026, 1, 2, 9, 0) + timedelta(days=i)), now_str(datetime(2026, 12, 3, 9, 5)), RNG.randint(40, 200), pw),
+        )
     reqs = [
-        ("nisha.paul@" + DEMO_DOMAIN, "Language database", "Need to check EGIDS ratings for the Q4 report.", "pending", None),
-        ("vikram.shah@" + DEMO_DOMAIN, "Attendance manager", "Covering for the manager during leave.", "approved", "asha.verma@" + DEMO_DOMAIN),
-        ("guest.reader@" + DEMO_DOMAIN, "Library admin", "Would like to catalogue donated books.", "denied", "asha.verma@" + DEMO_DOMAIN),
+        ("demo.nisha.paul@" + DEMO_DOMAIN, "Language database", "Need to check EGIDS ratings for the Q4 report.", "pending", None),
+        ("demo.vikram.shah@" + DEMO_DOMAIN, "Attendance manager", "Covering for the manager during leave.", "approved", MANAGER_EMAIL),
+        ("demo.guest.reader@" + OUTSIDER_DOMAIN, "Library admin", "Would like to catalogue donated books.", "denied", MANAGER_EMAIL),
     ]
     for email, section, reason, status, by in reqs:
         conn.execute(
@@ -313,7 +333,7 @@ def seed_library(user_ids):
         cursor += 1
         who = RNG.choice(uids)
         req = RNG.randint(3, 80)
-        approved_by = f"asha.verma@{DEMO_DOMAIN}"
+        approved_by = MANAGER_EMAIL
         if status == "pending":
             row = (book, status, who, d(req % 5), None, None, None, None, None, None)
         elif status == "rejected":
@@ -342,7 +362,7 @@ def seed_attendance(user_ids):
     ids = list(user_ids.values())
     conn.execute(f"DELETE FROM attendance WHERE user_id IN ({','.join('?' * len(ids))})", ids)
     conn.execute(f"DELETE FROM leave_balances WHERE user_id IN ({','.join('?' * len(ids))})", ids)
-    marker = f"asha.verma@{DEMO_DOMAIN}"
+    marker = MANAGER_EMAIL
     rows = 0
     for uid in ids:
         conn.execute("INSERT INTO leave_balances (user_id, year, al_eligible, cl_eligible, sl_eligible) "
@@ -425,7 +445,7 @@ CHAT = [
 
 def seed_chat():
     conn = chat_mod.get_conn()
-    conn.execute("DELETE FROM messages WHERE sender_email LIKE ?", (f"%@{DEMO_DOMAIN}",))
+    conn.execute("DELETE FROM messages WHERE sender_email LIKE ?", ("demo.%",))
     emails = demo_emails()
     base = datetime(2026, 12, 3, 9, 0)
     for i, body in enumerate(CHAT):
@@ -483,6 +503,25 @@ def seed_todo(emails):
 
 
 # --------------------------------------------------------------------------
+def seed_roles():
+    """Version 6 roles: the RAID manager's teams and members, and the one
+    developer exception the local tester account needs (it is not @nlife.in)."""
+    conn = roles_mod.get_conn()
+    conn.execute("DELETE FROM raid_members WHERE email LIKE 'demo.%'")
+    conn.execute("DELETE FROM raid_team_members WHERE email LIKE 'demo.%'")
+    conn.execute("DELETE FROM raid_team_members WHERE team_id IN (SELECT id FROM raid_teams WHERE created_by = ?)", (MANAGER_EMAIL,))
+    conn.execute("DELETE FROM raid_teams WHERE created_by = ?", (MANAGER_EMAIL,))
+    conn.commit()
+    conn.close()
+    for team, people in DEMO_TEAMS.items():
+        roles_mod.create_team(team, MANAGER_EMAIL)
+        team_id = next(t["id"] for t in roles_mod.teams() if t["name"] == team)
+        for person in people:
+            roles_mod.add_member(f"demo.{person}@{DEMO_DOMAIN}", team_id, MANAGER_EMAIL)
+    roles_mod.set_override("tester@raid.test", 0.2, "local test account", "demo seed")
+    return roles_mod.sync_all()
+
+
 def reset_only():
     conn = sqlite3.connect(USERS_DB)
     reset_users(conn)
@@ -493,7 +532,7 @@ def reset_only():
     for old in blog_mod.BLOGS_DIR.glob("*demo-*.md"):
         old.unlink()
     c = todo_mod.get_conn()
-    c.execute("DELETE FROM tasks WHERE user_email LIKE ?", (f"%@{DEMO_DOMAIN}",))
+    c.execute("DELETE FROM tasks WHERE user_email LIKE ?", ("demo.%",))
     c.commit()
     c.close()
     c = sqlite3.connect(DB_DIR / "library.db")
@@ -501,7 +540,7 @@ def reset_only():
     c.execute("DELETE FROM books")
     c.commit()
     c.close()
-    print("Demo data removed (users@demo.raid.test, ildb.db, library, demo blog posts).")
+    print("Demo data removed (demo.* users, ildb.db, library, demo blog posts).")
 
 
 def main():
@@ -512,15 +551,17 @@ def main():
         reset_only()
         return
     ids = seed_users()
+    seed_roles()
+    ids = {e: i for e, i in ids.items()}
     print(f"users:      {len(ids)} total in users.db ({len(STAFF)} demo staff, password '{DEMO_PASSWORD}')")
-    demo_ids = {e: i for e, i in ids.items() if e.endswith("@" + DEMO_DOMAIN)}
+    demo_ids = {e: i for e, i in ids.items() if e.startswith("demo.")}
     print(f"ildb:       {seed_ildb()} fictional languages")
     nb, nl = seed_library(demo_ids)
     print(f"library:    {nb} books, {nl} loans")
     print(f"attendance: {seed_attendance(demo_ids)} day records")
     print(f"blog:       {seed_blog()} posts")
     print(f"chat:       {seed_chat()} messages")
-    todo_emails = [e for e in ids if e.endswith("@" + DEMO_DOMAIN)] + [e for e in ids if e == "tester@raid.test"]
+    todo_emails = [e for e in ids if e.startswith("demo.")] + [e for e in ids if e == "tester@raid.test"]
     print(f"todo:       {seed_todo(todo_emails)} tasks for {len(todo_emails)} users (this week + last week)")
     print("Done.")
 

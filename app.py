@@ -19,11 +19,13 @@ from apps.dashboard import dashboard
 from apps.db import USERS_DB
 from apps.guide import guide
 from apps.ildb import ildb
-from apps.levels import ANONYMOUS_LEVEL, SUB_LEVEL_LABELS, VIEWER_LEVEL, current_level, level_label, real_level, tier
+from apps.levels import ANONYMOUS_LEVEL, SUB_LEVEL_LABELS, VIEWER_LEVEL, current_level, level_label, real_level, role_name, tier
 from apps.library import get_conn as _library_get_conn, library
 from apps.server_status import ERROR_LOG_PATH
 from apps.survey_tools import survey_tools
+from apps.notifications import notifications
 from apps.todo import todo
+from apps import roles as _roles
 
 app = Flask(__name__)
 app.secret_key = SECRET_KEY
@@ -66,6 +68,11 @@ app.register_blueprint(access)
 app.register_blueprint(guide)
 app.register_blueprint(todo)
 app.register_blueprint(survey_tools)
+app.register_blueprint(notifications)
+
+# Version 6: roles follow the e-mail address and the RAID manager's member list.
+# Bring every stored level in line with that rule whenever the app starts.
+_roles.sync_all()
 
 
 @app.errorhandler(403)
@@ -89,7 +96,9 @@ def server_error(e):
     return render_template("500.html"), 500
 
 
-PUBLIC_ENDPOINTS = {None, "static", "hello"}
+# The Blog is open to everyone, signed in or not. Internal posts stay protected by
+# the blog's own checks (apps/blog), which ask for a login / a manager role.
+PUBLIC_ENDPOINTS = {None, "static", "hello", "blog.index", "blog.view_post", "blog.download_attachment"}
 
 # A real dev "viewing as" anonymous (lvl-6) is still logged in underneath —
 # exempt their own view-as control so they can always switch back, and
@@ -113,7 +122,7 @@ def require_login():
 # every defined sub-level, so simulating e.g. 1.1 (director) is possible too
 # — not just its whole-number tier. Sorted numerically, which naturally
 # groups each tier with its sub-levels right after it (0, 0.1, 0.2, ..., 1, 1.1, ...).
-VIEW_AS_LEVELS = sorted({0.0, 1.0, 2.0, 3.0, 4.0, 5.0, ANONYMOUS_LEVEL, *SUB_LEVEL_LABELS})
+VIEW_AS_LEVELS = sorted({3.0, 4.0, 5.0, ANONYMOUS_LEVEL, *SUB_LEVEL_LABELS})
 
 
 @app.context_processor
@@ -133,7 +142,7 @@ def inject_level_nav():
             "nav_real_level": ANONYMOUS_LEVEL,
             "nav_is_dev": False,
             "nav_viewing_as": False,
-            "nav_level_label": level_label,
+            "nav_level_label": role_name,
             "nav_view_as_levels": VIEW_AS_LEVELS,
         }
     r_level = real_level()
@@ -143,7 +152,7 @@ def inject_level_nav():
             "nav_real_level": ANONYMOUS_LEVEL,
             "nav_is_dev": False,
             "nav_viewing_as": False,
-            "nav_level_label": level_label,
+            "nav_level_label": role_name,
             "nav_view_as_levels": VIEW_AS_LEVELS,
         }
     return {
@@ -151,7 +160,7 @@ def inject_level_nav():
         "nav_real_level": r_level,
         "nav_is_dev": tier(r_level) == 0.0,
         "nav_viewing_as": session.get("view_as_level") is not None,
-        "nav_level_label": level_label,
+        "nav_level_label": role_name,
         "nav_view_as_levels": VIEW_AS_LEVELS,
     }
 
@@ -276,4 +285,4 @@ def search():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5057, debug=True)
+    app.run(host="0.0.0.0", port=5058, debug=True)

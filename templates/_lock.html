@@ -1,0 +1,6 @@
+{#- Version 6: nothing is hidden from people who lack the permission. The control is
+    shown as usual, marked with data-locked="<why>"; static/js/main.js turns a click on
+    it into a "Permission not allowed" pop-up. The real link/form stays in place, and
+    the server still refuses the request on its own.
+    Usage:  {% from "_lock.html" import lock %}   <a href="/x" {{ lock(allowed, "Needs RAID member access or above.") }}> -#}
+{% macro lock(ok, why) %}{% if not ok %}data-locked="{{ why }}"{% endif %}{% endmacro %}

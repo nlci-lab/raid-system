@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% block title %}RAIDsystem — Blog{% endblock %}
 {% block breadcrumb %}<a href="/">Home</a> / Blog{% endblock %}
+{% block page_info %}<strong>Blog</strong><p>Posts, updates and announcements from RAID. Open a post to read it. RAID members and above can write new posts.</p>{% endblock %}
 {% block content %}
+{% from "_lock.html" import lock %}
 <div class="blog-header">
     <h2>Blog</h2>
-    {% if is_admin %}
-    <a class="blog-new-btn" href="{{ url_for('blog.new_post') }}">New Post</a>
-    {% endif %}
+    <a class="blog-new-btn" href="{{ url_for('blog.new_post') }}" {{ lock(is_admin, "Needs RAID member access or above to write a post.") }}>New Post</a>
 </div>
 
 {% if posts %}

@@ -2,17 +2,26 @@
 {% import "_ildb_donut.html" as ildbm %}
 {% block title %}RAIDsystem — RAID Manager Dash{% endblock %}
 {% block breadcrumb %}<a href="/">Home</a> / <a href="{{ url_for('dashboard.index') }}">Dashboard</a> / RAID Manager Dash{% endblock %}
+{% block page_info %}
+<strong>RAID Manager Dash</strong>
+<div data-info-tab="my-team"><p>You decide who is a RAID member and which teams they are in — one person can work in several teams at the same time. Anyone with an @nlife.in address who has signed in can be added.</p></div>
+<div data-info-tab="team-plan" hidden><p>Every RAID member's plan for the chosen week, with progress and overdue counts. Use the arrows to change week.</p></div>
+<div data-info-tab="approvals" hidden><p>All leave and WFH requests. Approve or reject the pending ones.</p></div>
+<div data-info-tab="attendance" hidden><p>Today's team status: who is present, in the office or working from home, and who is on leave.</p></div>
+<div data-info-tab="database" hidden><p>A summary of the language database: how many languages, their EGIDS vitality, status, family, zone and script.</p></div>
+<div data-info-tab="library" hidden><p>The RAID library at a glance: books and loans, by genre and by series.</p></div>
+{% endblock %}
 {% block content %}
 <div class="dashboard-top-tabs" data-simple-tabs>
-    <button type="button" class="dashboard-top-tab active" data-tab="approvals">Approvals{% if pending_count %} ({{ pending_count }}){% endif %}</button>
-    <button type="button" class="dashboard-top-tab" data-tab="database">Database</button>
-    <button type="button" class="dashboard-top-tab" data-tab="attendance">Attendance</button>
-    <button type="button" class="dashboard-top-tab" data-tab="library">Library</button>
-    <button type="button" class="dashboard-top-tab" data-tab="my-team">My team{% if my_team %} ({{ my_team|length }}){% endif %}</button>
+    <button type="button" class="dashboard-top-tab active" data-tab="my-team">RAID team{% if my_team %} ({{ my_team|length }}){% endif %}</button>
     <button type="button" class="dashboard-top-tab" data-tab="team-plan">Team weekly plan</button>
+    <button type="button" class="dashboard-top-tab" data-tab="approvals">Approvals{% if pending_count %} ({{ pending_count }}){% endif %}</button>
+    <button type="button" class="dashboard-top-tab" data-tab="attendance">Attendance</button>
+    <button type="button" class="dashboard-top-tab" data-tab="database">Database</button>
+    <button type="button" class="dashboard-top-tab" data-tab="library">Library</button>
 </div>
 
-<div data-tab-pane="approvals">
+<div data-tab-pane="approvals" hidden>
 <h2>All Requests — Leave &amp; WFH</h2>
 <div class="table-wrap">
     <table class="data-table">
@@ -305,56 +314,118 @@
 </p>
 </div>
 
-<div data-tab-pane="my-team" hidden>
-<div class="team-plan-head">
-    <div>
-        <h2>My team</h2>
-        <p class="todo-sub">The people you manage. Only you see your team list.</p>
-    </div>
-    {% if team_candidates %}
-    <form class="my-team-add" method="post" action="{{ url_for('attendance.team_add') }}">
-        <select name="member" required aria-label="Person to add">
-            <option value="" disabled selected>Add a person…</option>
-            {% for c in team_candidates %}<option value="{{ c.email }}">{{ c.name or c.email }}</option>{% endfor %}
-        </select>
-        <button type="submit" class="todo-add-btn">+ Add</button>
-    </form>
-    {% endif %}
+<div data-tab-pane="my-team">
+<div class="rt-head">
+    <h2>RAID members &amp; teams</h2>
 </div>
 
-{% if my_team %}
-<div class="table-wrap">
-<table class="data-table my-team-table" data-no-search data-no-sort>
-    <thead><tr><th>#</th><th>Name</th><th>Today</th><th>This week's plan</th><th>Requests</th><th>Assigned by me</th><th></th></tr></thead>
-    <tbody>
-    {% for m in my_team %}
-    <tr>
-        <td>{{ loop.index }}</td>
-        <td><strong>{{ m.name }}</strong><span class="team-plan-note">{{ m.email }}</span></td>
-        <td><span class="my-team-today today-{{ m.today_key }}">{{ m.today_label }}</span></td>
-        <td>
-            {% if m.week.total %}
-            {{ m.week.done }} of {{ m.week.total }} done{% if m.week.overdue %} · <span class="team-plan-over">{{ m.week.overdue }} overdue</span>{% endif %}
-            <span class="team-plan-bar" aria-hidden="true"><span style="width: {{ m.week.pct }}%"></span></span>
-            {% else %}<span class="team-plan-none">No plan yet</span>{% endif %}
-        </td>
-        <td>{% if m.pending %}<span class="todo-pill todo-pill-overdue">{{ m.pending }} pending</span>{% else %}—{% endif %}</td>
-        <td>{% if m.assigned_open %}{{ m.assigned_open }} open{% else %}<span class="team-plan-none">—</span>{% endif %}</td>
-        <td class="my-team-actions">
-            <button type="button" class="todo-add-btn my-team-assign-btn" data-member="{{ m.email }}" data-name="{{ m.name }}">Assign task</button>
-            <form method="post" action="{{ url_for('attendance.team_remove') }}" onsubmit="return confirm('Remove {{ m.name|e }} from your team?')">
-                <input type="hidden" name="member" value="{{ m.email }}">
-                <button type="submit" class="todo-icon-btn" title="Remove from my team" aria-label="Remove {{ m.name }} from my team">&times;</button>
-            </form>
-        </td>
-    </tr>
-    {% endfor %}
-    </tbody>
-</table>
+<div class="rt-tools">
+    <form class="rt-tool" method="post" action="{{ url_for('attendance.team_add') }}">
+        <h3>Add a RAID member</h3>
+        <div class="rt-tool-row">
+            <select name="member" required aria-label="Person to add"{{ '' if team_candidates else ' disabled' }}>
+                <option value="" disabled selected>{{ 'Choose a person…' if team_candidates else 'Everyone is already added' }}</option>
+                {% for c in team_candidates %}<option value="{{ c.email }}">{{ c.name or c.email }}</option>{% endfor %}
+            </select>
+            <select name="team" aria-label="Team">
+                <option value="">No team yet</option>
+                {% for tm in raid_teams %}<option value="{{ tm.id }}">{{ tm.name }}</option>{% endfor %}
+            </select>
+            <button type="submit" class="todo-add-btn"{{ '' if team_candidates else ' disabled' }}>Add</button>
+        </div>
+    </form>
+    <form class="rt-tool" method="post" action="{{ url_for('attendance.team_create') }}">
+        <h3>Create a team</h3>
+        <div class="rt-tool-row">
+            <input type="text" name="name" maxlength="60" required placeholder="Team name" aria-label="New team name">
+            <button type="submit" class="todo-add-btn">Create</button>
+        </div>
+    </form>
 </div>
-{% else %}
-<p class="ai-bot-dash-note">Your team is empty. Use “Add a person…” above to build it.</p>
+
+{% if not my_team and not raid_teams %}
+<p class="ai-bot-dash-note">No RAID members or teams yet. Create a team, then add people to it.</p>
 {% endif %}
+
+<div class="rt-teams">
+{% for g in team_groups %}
+<section class="rt-team">
+    <header class="rt-team-head">
+        <h3>{{ g.name }} <span class="st-count">{{ g.members|length }}</span></h3>
+        {% if g.id %}
+        <details class="rt-menu">
+            <summary aria-label="Manage {{ g.name }}">&#8943;</summary>
+            <div class="rt-menu-panel">
+                <form method="post" action="{{ url_for('attendance.team_rename', team_id=g.id) }}">
+                    <label>Rename team
+                        <input type="text" name="name" maxlength="60" value="{{ g.name }}">
+                    </label>
+                    <button type="submit" class="todo-add-btn">Save</button>
+                </form>
+                <form method="post" action="{{ url_for('attendance.team_delete', team_id=g.id) }}" onsubmit="return confirm('Delete the team {{ g.name|e }}? Its members stay RAID members.')">
+                    <button type="submit" class="rt-delete">Delete team</button>
+                </form>
+            </div>
+        </details>
+        {% endif %}
+    </header>
+    {% if g.members %}
+    <div class="table-wrap">
+    <table class="data-table my-team-table" data-no-search data-no-sort>
+        <thead><tr><th>#</th><th>Name</th><th>Today</th><th>This week's plan</th><th>Requests</th><th>Assigned by me</th><th>Teams</th><th></th></tr></thead>
+        <tbody>
+        {% for m in g.members %}
+        <tr>
+            <td>{{ loop.index }}</td>
+            <td><strong>{{ m.name }}</strong><span class="team-plan-note">{{ m.email }}</span></td>
+            <td><span class="my-team-today today-{{ m.today_key }}">{{ m.today_label }}</span></td>
+            <td>
+                {% if m.week.total %}
+                {{ m.week.done }} of {{ m.week.total }} done{% if m.week.overdue %} · <span class="team-plan-over">{{ m.week.overdue }} overdue</span>{% endif %}
+                <span class="team-plan-bar" aria-hidden="true"><span style="width: {{ m.week.pct }}%"></span></span>
+                {% else %}<span class="team-plan-none">No plan yet</span>{% endif %}
+            </td>
+            <td>{% if m.pending %}<span class="todo-pill todo-pill-overdue">{{ m.pending }} pending</span>{% else %}—{% endif %}</td>
+            <td>{% if m.assigned_open %}{{ m.assigned_open }} open{% else %}<span class="team-plan-none">—</span>{% endif %}</td>
+            <td>
+                <div class="rt-chips">
+                    {% for tm in m.teams %}
+                    <form method="post" action="{{ url_for('attendance.team_leave') }}" class="rt-chip{{ ' is-here' if tm.id == g.id }}">
+                        <input type="hidden" name="member" value="{{ m.email }}">
+                        <input type="hidden" name="team" value="{{ tm.id }}">
+                        <span>{{ tm.name }}</span>
+                        <button type="submit" title="Take {{ m.name|e }} out of {{ tm.name|e }}" aria-label="Take {{ m.name }} out of {{ tm.name }}">&times;</button>
+                    </form>
+                    {% endfor %}
+                </div>
+                {% if raid_teams|length > m.teams|length %}
+                <form method="post" action="{{ url_for('attendance.team_join') }}" class="rt-move">
+                    <input type="hidden" name="member" value="{{ m.email }}">
+                    <select name="team" onchange="if (this.value) this.form.submit()" aria-label="Also put {{ m.name }} in a team">
+                        <option value="">{{ '+ Add to a team' if m.teams else '+ Put in a team' }}</option>
+                        {% for tm in raid_teams %}{% if tm.id not in m.team_ids %}<option value="{{ tm.id }}">{{ tm.name }}</option>{% endif %}{% endfor %}
+                    </select>
+                </form>
+                {% endif %}
+            </td>
+            <td class="my-team-actions">
+                <button type="button" class="todo-add-btn my-team-assign-btn" data-member="{{ m.email }}" data-name="{{ m.name }}">Assign task</button>
+                <form method="post" action="{{ url_for('attendance.team_remove') }}" onsubmit="return confirm('Remove {{ m.name|e }} from the RAID members? They become NLCI staff again.')">
+                    <input type="hidden" name="member" value="{{ m.email }}">
+                    <button type="submit" class="todo-icon-btn" title="Remove from RAID members" aria-label="Remove {{ m.name }} from the RAID members">&times;</button>
+                </form>
+            </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="rt-empty">No one in this team yet. Choose it in the “Team” box when you add a member, or use “+ Add to a team” on a member.</p>
+    {% endif %}
+</section>
+{% endfor %}
+</div>
 </div>
 
 <dialog id="assignDialog" class="todo-dialog">
@@ -401,6 +472,7 @@
     document.getElementById("assignCancel").addEventListener("click", function () { d.close(); });
     d.addEventListener("click", function (e) { if (e.target === d) d.close(); });
 })();
+
 </script>
 
 <div data-tab-pane="team-plan" hidden>

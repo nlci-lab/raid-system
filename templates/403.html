@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}RAIDsystem — Access Denied{% endblock %}
 {% block breadcrumb %}<a href="/">Home</a> / Access Denied{% endblock %}
+{% block page_info %}<strong>Access denied</strong><p>Your current role doesn’t include this section. Use “Request access” to ask a manager for it.</p>{% endblock %}
 {% block content %}
 <div class="auth-card not-allowed-card">
     <p class="auth-hint">You don't have access to this page.</p>

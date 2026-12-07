@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}RAIDsystem — {{ post['title'] }}{% endblock %}
 {% block breadcrumb %}<a href="/">Home</a> / <a href="{{ url_for('blog.index') }}">Blog</a> / {{ post['title'] }}{% endblock %}
+{% block page_info %}<strong>Blog post</strong><p>A post from the RAID blog.</p>{% endblock %}
 {% block content %}
+{% from "_lock.html" import lock %}
 <article class="blog-post">
     <div class="blog-post-header">
         <h2>
@@ -12,16 +14,12 @@
             {{ name_map.get(post['author_email'], post['author_email']) }} &middot; {{ post['created_at'] }}
             {% if post['updated_at'] != post['created_at'] %} &middot; edited {{ post['updated_at'] }}{% endif %}
         </div>
-        {% if is_owner or can_delete %}
+        {% if session.get('logged_in') %}
         <div class="blog-post-actions">
-            {% if is_owner %}
-            <a href="{{ url_for('blog.edit_post', post_id=post['id']) }}">Edit</a>
-            {% endif %}
-            {% if can_delete %}
-            <form method="post" action="{{ url_for('blog.delete_post', post_id=post['id']) }}" onsubmit="return confirm('Delete this post?');">
+            <a href="{{ url_for('blog.edit_post', post_id=post['id']) }}" {{ lock(is_owner, "Only the author can edit this post.") }}>Edit</a>
+            <form method="post" action="{{ url_for('blog.delete_post', post_id=post['id']) }}" onsubmit="return confirm('Delete this post?');" {{ lock(can_delete, "Only the author or a RAID member can delete this post.") }}>
                 <button type="submit" class="link-button">Delete</button>
             </form>
-            {% endif %}
         </div>
         {% endif %}
     </div>

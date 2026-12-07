@@ -229,6 +229,12 @@ function setupDashboardNav() {
             });
         });
     });
+
+    // Coming back from a form post (e.g. saving a role) lands on its section
+    // via a #hash that matches a nav item's data-target.
+    const wanted = window.location.hash.replace("#", "");
+    const target = wanted && sidebar.querySelector('.dashboard-nav-item[data-target="' + wanted + '"]');
+    if (target) target.click();
 }
 
 /* Generic top-tab switcher for a plain page with no sidebar (e.g. RAID
@@ -711,3 +717,53 @@ function setupGenreTabs() {
         });
     });
 }
+
+/* Version 6 -- "permission not allowed" pop-up. Controls the person's role can't use are
+   not hidden; the template marks them data-locked="<why>" (see templates/_lock.html) and a
+   click, keypress or form submit on one opens this pop-up instead. The server still
+   refuses the real request, so this is only the friendly front. */
+(function () {
+    const modal = document.getElementById("lock-modal");
+    if (!modal) return;
+    const why = document.getElementById("lockWhy");
+    const ok = document.getElementById("lockOk");
+    let opener = null;
+
+    function show(el) {
+        opener = el;
+        why.textContent = el.getAttribute("data-locked") || "Your role doesn't allow this.";
+        modal.hidden = false;
+        ok.focus();
+    }
+    function hide() {
+        modal.hidden = true;
+        if (opener && opener.focus) { try { opener.focus(); } catch (e) {} }
+        opener = null;
+    }
+    const lockedAt = (e) => (e.target.closest ? e.target.closest("[data-locked]") : null);
+    const inside = (e) => e.target.closest && e.target.closest("#lock-modal");
+
+    document.addEventListener("click", (e) => {
+        if (inside(e)) return;
+        const el = lockedAt(e);
+        if (!el) return;
+        e.preventDefault(); e.stopPropagation(); show(el);
+    }, true);
+    // a <select> opens on mouse-down, a typed key changes it: stop both before they act
+    document.addEventListener("mousedown", (e) => {
+        const el = lockedAt(e);
+        if (el && !inside(e) && e.target.closest("select, input, textarea")) { e.preventDefault(); show(el); }
+    }, true);
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !modal.hidden) { hide(); return; }
+        if (!modal.hidden || (e.key.length === 1 && e.key !== " " && e.key !== "Enter") || e.key === "Tab" || e.key.startsWith("Shift")) return;
+        const el = lockedAt(e);
+        if (el && e.target.closest("select, input, textarea")) { e.preventDefault(); show(el); }
+    }, true);
+    document.addEventListener("submit", (e) => {
+        const el = e.target.closest && e.target.closest("[data-locked]");
+        if (el) { e.preventDefault(); e.stopPropagation(); show(el); }
+    }, true);
+    ok.addEventListener("click", hide);
+    modal.addEventListener("click", (e) => { if (e.target === modal) hide(); });
+})();

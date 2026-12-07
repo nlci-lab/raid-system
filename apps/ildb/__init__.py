@@ -79,13 +79,12 @@ def index():
 
 
 def viewer_required(view):
-    """Same gate as the other viewer-tier pages (library, india map):
-    everyone logged in except external (lvl-5)."""
+    """Version 6: the language table is for RAID members and above."""
 
     @wraps(view)
     def wrapped(*args, **kwargs):
         level = current_level()
-        if level is None or tier(level) > VIEWER_LEVEL:
+        if level is None or tier(level) > 3:
             abort(403)
         return view(*args, **kwargs)
 

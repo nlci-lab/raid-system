@@ -11,8 +11,19 @@ from flask import Blueprint, abort, redirect, render_template, request, send_fil
 from werkzeug.utils import secure_filename
 
 from apps.db import CHAT_DB, USERS_DB
+from apps.levels import MANAGER_LEVEL, current_level, tier
 
 chat = Blueprint("chat", __name__, template_folder="templates")
+
+
+@chat.before_request
+def _raid_only():
+    """Version 6: the department chat is for RAID members and leadership
+    (level <= 3). Before this, any signed-in person, outsiders included, could
+    open it by typing /chat."""
+    level = current_level()
+    if level is None or tier(level) > MANAGER_LEVEL:
+        abort(403)
 
 # Uploaded files live as a sibling of the app folder, same "code vs. data"
 # split as db/, blogs/, guide/ — never committed to git, never inside core/.

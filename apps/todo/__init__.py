@@ -18,14 +18,23 @@ Routes (all require login):
 """
 
 import sqlite3
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, session, url_for
 
 from apps.auth import login_required
+from apps.levels import current_level, tier
 from apps.db import TODO_DB, USERS_DB
 
 todo = Blueprint("todo", __name__, template_folder="templates")
+
+
+@todo.before_request
+def _raid_members_only():
+    """My Week is for RAID members and above (version 6)."""
+    level = current_level()
+    if level is None or tier(level) > 3:
+        abort(403)
 
 TITLE_MAX = 200
 NOTE_MAX = 1000
@@ -65,14 +74,27 @@ def get_conn():
     if "assigned_by" not in cols:  # tasks a manager hands to a team member
         conn.execute("ALTER TABLE tasks ADD COLUMN assigned_by TEXT")
         conn.commit()
+    if "position" not in cols:  # the owner's drag-and-drop order within a week
+        conn.execute("ALTER TABLE tasks ADD COLUMN position INTEGER")
+        conn.commit()
     return conn
 
 
 # --------------------------------------------------------------------------
 # helpers
 # --------------------------------------------------------------------------
+# RAID works on India time. The server clock runs on UTC, which is still
+# "yesterday" until 05:30 IST, so "today" and "this week" must not come from
+# date.today() / datetime.now().
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def today_ist():
+    return datetime.now(IST).date()
+
+
 def _now():
-    return datetime.now().isoformat(timespec="seconds")
+    return datetime.now(IST).replace(tzinfo=None).isoformat(timespec="seconds")
 
 
 def week_start_of(d):
@@ -92,7 +114,7 @@ def _requested_week():
     back to the current week for anything missing or malformed."""
     raw = request.values.get("week")
     d = _parse_date(raw) if raw else None
-    return week_start_of(d or date.today())
+    return week_start_of(d or today_ist())
 
 
 def _me():
@@ -187,7 +209,7 @@ def assign_task(to_email, by_email, title, notes, due, priority):
     """Create a task in someone else's plan on a manager's behalf. The task
     lands in the week its due date falls in (this week when there is none)."""
     due_date = _parse_date(due) if due else None
-    monday = week_start_of(due_date or date.today())
+    monday = week_start_of(due_date or today_ist())
     conn = get_conn()
     cur = conn.execute(
         "INSERT INTO tasks (user_email, title, notes, week_start, day, priority, status, done, created_at, assigned_by) "
@@ -242,13 +264,13 @@ def _progress(conn, monday):
 
 def week_summary(email):
     """This week's progress for one person (used on the profile page)."""
-    monday = week_start_of(date.today())
+    monday = week_start_of(today_ist())
     conn = get_conn()
     row = conn.execute(
         "SELECT COUNT(*) AS total, COALESCE(SUM(done), 0) AS done, "
         "COALESCE(SUM(CASE WHEN done = 0 AND day IS NOT NULL AND day < ? THEN 1 ELSE 0 END), 0) AS overdue "
         "FROM tasks WHERE user_email = ? AND week_start = ?",
-        (date.today().isoformat(), (email or "").lower(), monday.isoformat()),
+        (today_ist().isoformat(), (email or "").lower(), monday.isoformat()),
     ).fetchone()
     conn.close()
     total, done = row["total"], int(row["done"])
@@ -260,11 +282,11 @@ def week_summary(email):
 
 def team_week(raw_week=None):
     """Read-only roll-up of everyone's plan for one week, for the RAID Manager
-    Dash "Team weekly plan" tab. Lists every staff account (level <= 4) --
+    Dash "Team weekly plan" tab. Lists every RAID member and leader (level <= 3) --
     people with nothing planned show up too, because an empty week is exactly
     what a manager wants to notice."""
     d = _parse_date(raw_week) if raw_week else None
-    today = date.today()
+    today = today_ist()
     this_monday = week_start_of(today)
     monday = week_start_of(d or today)
 
@@ -272,11 +294,11 @@ def team_week(raw_week=None):
     conn.execute("ATTACH DATABASE ? AS users", (str(USERS_DB),))
     people = conn.execute(
         "SELECT LOWER(email) AS email, COALESCE(NULLIF(name, ''), email) AS name "
-        "FROM users.users WHERE level <= 4 AND email IS NOT NULL ORDER BY name COLLATE NOCASE"
+        "FROM users.users WHERE level <= 3 AND email IS NOT NULL ORDER BY name COLLATE NOCASE"
     ).fetchall()
     rows = conn.execute(
         "SELECT * FROM tasks WHERE week_start = ? "
-        "ORDER BY done, COALESCE(day, '9999-12-31'), priority, id",
+        "ORDER BY position IS NULL, position, done, COALESCE(day, '9999-12-31'), priority, id",
         (monday.isoformat(),),
     ).fetchall()
     conn.close()
@@ -320,13 +342,13 @@ def team_week(raw_week=None):
 @login_required
 def index():
     monday = _requested_week()
-    today = date.today()
+    today = today_ist()
     this_monday = week_start_of(today)
 
     conn = get_conn()
     rows = conn.execute(
         "SELECT * FROM tasks WHERE user_email = ? AND week_start = ? "
-        "ORDER BY done, COALESCE(day, '9999-12-31'), priority, id",
+        "ORDER BY position IS NULL, position, done, COALESCE(day, '9999-12-31'), priority, id",
         (_me(), monday.isoformat()),
     ).fetchall()
     prev_open = conn.execute(
@@ -382,6 +404,41 @@ def toggle(task_id):
     conn = get_conn()
     task = _own_task(conn, task_id)
     return _set_status(conn, task, DEFAULT_STATUS if task["done"] else DONE_STATUS)
+
+
+@todo.route("/todo/reorder", methods=["POST"])
+@login_required
+def reorder():
+    """Save the order the owner dragged the week's tasks into. `order` is the
+    comma-separated task ids, top to bottom; only the signed-in user's own
+    tasks of that week are accepted, so ids can't be used to touch anyone
+    else's rows."""
+    monday = _requested_week()
+    try:
+        ids = [int(x) for x in (request.form.get("order") or "").split(",") if x.strip()]
+    except ValueError:
+        abort(400)
+    if not ids or len(ids) != len(set(ids)) or len(ids) > 500:
+        abort(400)
+    conn = get_conn()
+    mine = {
+        r["id"]
+        for r in conn.execute(
+            "SELECT id FROM tasks WHERE user_email = ? AND week_start = ?", (_me(), monday.isoformat())
+        )
+    }
+    if not set(ids) <= mine:
+        conn.close()
+        abort(400)
+    # tasks not in the list (e.g. added in another tab meanwhile) keep going after
+    rest = [i for i in sorted(mine) if i not in set(ids)]
+    for pos, task_id in enumerate(ids + rest, start=1):
+        conn.execute("UPDATE tasks SET position = ? WHERE id = ?", (pos, task_id))
+    conn.commit()
+    conn.close()
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify(ok=True)
+    return _back(monday)
 
 
 @todo.route("/todo/<int:task_id>/status", methods=["POST"])

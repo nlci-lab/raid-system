@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block title %}RAIDsystem — Dashboard{% endblock %}
 {% block breadcrumb %}<a href="/">Home</a> / <a href="{{ url_for('dashboard.index') }}">Dashboard</a> / Admin{% endblock %}
+{% block page_info %}<strong>Admin dashboard</strong><p>Access requests, users and their roles, server status, databases, the error log, a terminal and a file explorer. Roles follow the e-mail address; a developer can pin one exception per person.</p>
+<div data-info-tab="users" hidden><p>Roles follow the e-mail address: <strong>raid_admin@</strong> is the developer, <strong>raid_director@</strong>, <strong>raid_senior_manager@</strong> and <strong>raid_manager@</strong> hold those roles, any other <strong>@nlife.in</strong> address is NLCI staff (a RAID member once the RAID manager adds them), and every other address is an outsider. The RAID manager manages members and teams in RAID Manager Dash.</p></div>{% endblock %}
 {% block content %}
+{% from "_lock.html" import lock %}
 <div class="dashboard-top-tabs">
     <button type="button" class="dashboard-top-tab active" data-tab="raid-system">raid-system</button>
     <button type="button" class="dashboard-top-tab" data-tab="raid-server">raid-server</button>
@@ -96,7 +99,7 @@
     </section>
 
     <section class="dashboard-section" data-section="users" hidden>
-    <h2>Users</h2>
+    <h2>Users &amp; roles</h2>
     <form class="add-user-form" method="post" action="{{ url_for('dashboard.add_user') }}">
         <input type="text" name="name" placeholder="Name" required>
         <input type="email" name="email" placeholder="Email (optional)">
@@ -107,28 +110,31 @@
         <thead>
         <tr>
             <th>SlNo</th>
-            <th>ID</th>
             <th>Name</th>
-            <th>Level</th>
+            <th>E-mail</th>
+            <th>Role</th>
+            <th>Why</th>
+            <th>Exception</th>
         </tr>
         </thead>
         <tbody>
-        {% for user in users %}
+        {% for u in role_rows %}
         <tr>
             <td>{{ loop.index }}</td>
-            <td>{{ user['id'] }}</td>
-            <td>{{ user['name'] }}</td>
+            <td>{{ u.name }}</td>
+            <td>{{ u.email }}</td>
+            <td><span class="role-pill role-t{{ '%d' % u.level }}">{{ level_label(u.level) }}</span>{% if u.team %} <span class="muted">· {{ u.team }}</span>{% endif %}</td>
+            <td class="muted">{{ u.reason }}</td>
             <td>
-                {% if is_admin %}
-                <form class="role-form" method="post" action="{{ url_for('dashboard.update_level', user_id=user['id']) }}">
-                    <input type="number" name="level" min="0" max="5.9" step="0.1" value="{{ '%g' % user['level'] }}" style="width:5em">
-                    <span class="level-hint">({{ level_label(user['level']) }})</span>
+                <form class="role-form" {{ lock(is_developer, "Only a developer can set a role exception.") }} method="post" action="{{ url_for('dashboard.role_override', user_id=u.id) }}">
+                    <select name="level" aria-label="Role exception for {{ u.email }}">
+                        <option value="auto" {{ 'selected' if u.reason != 'developer override' }}>automatic</option>
+                        {% for c in override_choices %}<option value="{{ '%g' % c }}" {{ 'selected' if u.reason == 'developer override' and u.level == c }}>{{ level_label(c) }}</option>{% endfor %}
+                    </select>
                     <button type="submit">Save</button>
                 </form>
-                {% else %}
-                lvl-{{ '%g' % user['level'] }} ({{ level_label(user['level']) }})
-                {% endif %}
             </td>
+
         </tr>
         {% endfor %}
         </tbody>

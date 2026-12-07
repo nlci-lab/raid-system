@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}RAIDsystem — RAID Librarian Dash{% endblock %}
 {% block breadcrumb %}<a href="/">Home</a> / <a href="{{ url_for('dashboard.index') }}">Dashboard</a> / RAID Librarian Dash{% endblock %}
+{% block page_info %}<strong>RAID Librarian Dash</strong><p>Pending book requests and active loans. Accept or reject a request, issue a book and record its return.</p>{% endblock %}
 {% block content %}
 <div class="dashboard-top-tabs" data-simple-tabs>
     <button type="button" class="dashboard-top-tab active" data-tab="overview">Overview</button>

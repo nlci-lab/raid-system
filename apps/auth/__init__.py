@@ -24,6 +24,7 @@ from apps.config import (
     SMTP_EMAIL,
     SMTP_PASSCODE,
 )
+from apps import roles
 from apps.db import USERS_DB
 
 auth = Blueprint("auth", __name__, template_folder="templates")
@@ -153,7 +154,7 @@ def _register_user(email):
         name = _name_from_email(email)
         now = _now()
         ip = request.remote_addr
-        level = 4.0 if email.endswith(f"@{ALLOWED_DOMAIN}") else 5.0
+        level = roles.level_for(email)
         user_agent = request.headers.get("User-Agent", "")
         params = (name, email, level, now, now, ip, user_agent)
         insert_sql = (
@@ -183,6 +184,7 @@ def _record_login(email):
         conn.commit()
     finally:
         conn.close()
+    roles.sync_user(email)  # the role can change between sign-ins (members added, mailboxes)
 
 
 def _is_allowed_email(email):

@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% block title %}RAIDsystem — Library{% endblock %}
 {% block breadcrumb %}<a href="/">Home</a> / Library{% endblock %}
+{% block page_info %}<strong>Library</strong><p>Browse the RAID library. Request a book to borrow it; your requests and loans are shown on your profile.</p>{% endblock %}
 {% block content %}
+{% from "_lock.html" import lock %}
 <div class="full-width-page">
 
 <div class="ildb-table-tabs">
     <a class="ildb-table-tab{{ ' active' if tab == 'catalog' else '' }}" href="{{ url_for('library.index', tab='catalog') }}">Catalog</a>
     <a class="ildb-table-tab{{ ' active' if tab == 'requests' else '' }}" href="{{ url_for('library.index', tab='requests') }}">My Requests{% if tab_counts.pending %} <span class="genre-tab-count">{{ tab_counts.pending }}</span>{% endif %}</a>
     <a class="ildb-table-tab{{ ' active' if tab == 'loans' else '' }}" href="{{ url_for('library.index', tab='loans') }}">My Loans{% if tab_counts.issued %} <span class="genre-tab-count">{{ tab_counts.issued }}</span>{% endif %}</a>
-    {% if nav_current_level is defined and nav_current_level <= 1.0 %}
-    <a class="ildb-table-tab" href="{{ url_for('library.admin_panel') }}">Admin</a>
-    {% endif %}
+    <a class="ildb-table-tab" href="{{ url_for('library.admin_panel') }}" {{ lock(nav_current_level is defined and nav_current_level < 4, "Needs RAID member access or above.") }}>Admin</a>
 </div>
 
 {% if not has_library_user %}

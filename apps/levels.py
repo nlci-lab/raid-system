@@ -25,13 +25,14 @@ from apps.db import USERS_DB
 
 ANONYMOUS_LEVEL = 6.0
 
+# Version 6 roles (see apps/roles.py for how a person gets one). Tier 2
+# (data_manager) and the plain admin tier-1 account no longer exist as roles.
 LEVEL_NAMES = {
-    0.0: "dev",
-    1.0: "admin",
-    2.0: "data_manager",
-    3.0: "raid_staff",
-    4.0: "nlci-staff",
-    5.0: "external",
+    0.0: "developer",
+    1.0: "RAID leadership",
+    3.0: "RAID member",
+    4.0: "NLCI staff",
+    5.0: "outsider",
 }
 
 # Optional organizational sub-labels for specific decimal levels — same
@@ -41,9 +42,6 @@ LEVEL_NAMES = {
 SUB_LEVEL_LABELS = {
     0.1: "developer",
     0.2: "technical tester",
-    0.3: "non-technical tester",
-    0.4: "outside developer",
-    0.5: "outside tester",
     1.1: "director",
     1.2: "senior manager",
     1.3: "manager",
@@ -83,6 +81,18 @@ def level_label(level):
     return LEVEL_NAMES.get(tier(level), "unknown")
 
 
+def role_name(level):
+    """The role as it is shown to people: just its name, capitalised for
+    display ("Senior manager", "NLCI staff"). Never the level number."""
+    if level in SUB_LEVEL_LABELS:
+        name = SUB_LEVEL_LABELS[level]
+    elif tier(level) == ANONYMOUS_LEVEL:
+        name = "anonymous"
+    else:
+        name = LEVEL_NAMES.get(tier(level), "unknown")
+    return name if name[:2].isupper() else name[:1].upper() + name[1:]  # keep "RAID ...", "NLCI ..."
+
+
 def real_level():
     """The DB-stored level for the current session, ignoring any dev
     'view as' override. None if not logged in."""
@@ -110,18 +120,17 @@ def current_level():
     return level
 
 
-ADMIN_LEVEL = 1.0     # dashboard page, level changes, audit log — dev/admin only
+ADMIN_LEVEL = 1.0     # dashboard page, roles page, audit log — developer + RAID leadership
                        # (also the ceiling for any future dev-only "backdoor" routes,
                        # which would additionally need to check level == 0.0)
 ILDB_LEVEL = 1.0       # /internal-database — dev/admin only (browses every .db
                        # file in db/, including users.db/audit_log, not just ildb.db)
 MANAGER_LEVEL = 3.0    # manager actions (attendance marking, blog creation, library
                        # accept/reject/return, access-request resolution) and
-                       # attendance *visibility* — dev/admin/data_manager/raid_staff
+                       # attendance *visibility* — developer, RAID leadership and RAID members
 VIEWER_LEVEL = 4.0     # profile page, languages, library browsing/requests —
-                       # everyone logged in except external (lvl-5); this tier
-                       # is named "nlci-staff" — general NLCI staff, distinct
-                       # from lvl-3 "raid_staff" (RAID department specifically)
+                       # everyone logged in except outsiders (lvl-5): NLCI staff
+                       # (any @nlife.in address) and above
 
 # lvl-6 "anonymous" (not logged in) has no DB row — it's whoever
 # app.py's require_login lets through via PUBLIC_ENDPOINTS. Currently only

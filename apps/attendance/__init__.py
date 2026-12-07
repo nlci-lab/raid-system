@@ -5,6 +5,7 @@ from functools import wraps
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
 
+from apps import roles
 from apps.audit import log_action
 from apps.db import ATTENDANCE_DB, USERS_DB
 from apps.ildb import health_snapshot as ildb_health_snapshot
@@ -563,33 +564,27 @@ def manager_dashboard():
 
 
 def _my_team_context():
-    """Data for the RAID Manager Dash "My team" tab: the people this manager
-    has put on their own team, with today's attendance, this week's plan and
-    any leave/WFH requests still waiting on a decision."""
+    """Data for the RAID Manager Dash "RAID team" tab: every RAID member,
+    grouped by team, with today's attendance, this week's plan and any
+    leave/WFH requests still waiting on a decision. The RAID manager decides
+    who is a RAID member and which teams they are in -- one person can be in
+    several (apps/roles.py)."""
     me = (session.get("user_email") or "").lower()
     today = date.today().isoformat()
     conn = get_conn()
-    members = conn.execute(
-        """
-        SELECT users.users.id AS user_id, users.users.name AS name, lower(users.users.email) AS email,
-               users.users.level AS level
-        FROM team_members
-        JOIN users.users ON lower(users.users.email) = team_members.member_email
-        WHERE team_members.manager_email = ?
-        ORDER BY users.users.name COLLATE NOCASE
-        """,
-        (me,),
-    ).fetchall()
-    team = []
-    for m in members:
-        att = conn.execute(
-            "SELECT status, leave_type, work_location, approval_status FROM attendance WHERE user_id = ? AND date = ?",
-            (m["user_id"], today),
-        ).fetchone()
-        pending = conn.execute(
-            "SELECT COUNT(*) FROM attendance WHERE user_id = ? AND approval_status = 'pending'",
-            (m["user_id"],),
-        ).fetchone()[0]
+    assigned = open_assigned_counts(me)
+    people = []
+    for m in roles.members():
+        att = pending = None
+        if m["user_id"] is not None:
+            att = conn.execute(
+                "SELECT status, leave_type, work_location, approval_status FROM attendance WHERE user_id = ? AND date = ?",
+                (m["user_id"], today),
+            ).fetchone()
+            pending = conn.execute(
+                "SELECT COUNT(*) FROM attendance WHERE user_id = ? AND approval_status = 'pending'",
+                (m["user_id"],),
+            ).fetchone()[0]
         if att is None:
             today_label, today_key = "Not marked", "unmarked"
         elif att["status"] == "present" and att["work_location"] == "wfh":
@@ -600,50 +595,119 @@ def _my_team_context():
             today_label, today_key = (att["leave_type"] or "Leave") + " leave", "leave"
         else:
             today_label, today_key = att["status"].title(), "absent"
-        team.append({
-            "name": m["name"] or m["email"], "email": m["email"], "level": m["level"],
+        people.append({
+            "name": m["name"], "email": m["email"], "level": m["level"], "teams": m["teams"],
+            "team_ids": {tm["id"] for tm in m["teams"]},
             "today_label": today_label, "today_key": today_key,
-            "pending": pending, "week": week_summary(m["email"]),
+            "pending": pending or 0, "week": week_summary(m["email"]),
+            "assigned_open": assigned.get(m["email"], 0),
         })
-    assigned = open_assigned_counts(me)
-    for row in team:
-        row["assigned_open"] = assigned.get(row["email"], 0)
-    taken = {m["email"] for m in members} | {me}
-    candidates = [
-        r for r in conn.execute(
-            "SELECT name, lower(email) AS email FROM users.users WHERE email IS NOT NULL AND level <= 4 "
-            "ORDER BY name COLLATE NOCASE"
-        ).fetchall() if r["email"] not in taken
-    ]
     conn.close()
-    return {"my_team": team, "team_candidates": candidates}
+    raid_teams = roles.teams()
+    groups = [
+        {"id": t["id"], "name": t["name"], "members": [p for p in people if t["id"] in p["team_ids"]]}
+        for t in raid_teams
+    ]
+    loose = [p for p in people if not p["team_ids"]]
+    if loose:
+        groups.append({"id": None, "name": "No team yet", "members": loose})
+    return {
+        "my_team": people,
+        "team_groups": groups,
+        "raid_teams": raid_teams,
+        "team_candidates": roles.candidates(),
+    }
+
+
+def _team_back():
+    return redirect(url_for("attendance.manager_dashboard") + "#my-team")
 
 
 @attendance.route("/dashboard/raid-manager-dash/team/add", methods=["POST"])
 @manager_required
 def team_add():
-    me = (session.get("user_email") or "").lower()
+    """Make an NLCI-staff person a RAID member, optionally in a team."""
+    try:
+        roles.add_member(request.form.get("member"), request.form.get("team"), session.get("user_email"))
+        log_action("attendance", "raid_member_add", f"added {(request.form.get('member') or '').strip().lower()} as a RAID member")
+        flash("Added as a RAID member.", "info")
+    except roles.RoleError as exc:
+        flash(str(exc), "error")
+    return _team_back()
+
+
+@attendance.route("/dashboard/raid-manager-dash/team/remove", methods=["POST"])
+@manager_required
+def team_remove():
     member = (request.form.get("member") or "").strip().lower()
-    conn = get_conn()
-    exists = conn.execute("SELECT 1 FROM users.users WHERE lower(email) = ?", (member,)).fetchone()
-    if not member or member == me or not exists:
-        flash("Pick someone from the list to add to your team.", "error")
-    else:
-        conn.execute(
-            "INSERT OR IGNORE INTO team_members (manager_email, member_email, added_at) VALUES (?, ?, ?)",
-            (me, member, datetime.now().isoformat(timespec="seconds")),
-        )
-        conn.commit()
-        flash("Added to your team.", "info")
-    conn.close()
-    return redirect(url_for("attendance.manager_dashboard") + "#my-team")
+    roles.remove_member(member)
+    log_action("attendance", "raid_member_remove", f"removed {member} from the RAID members")
+    flash("Removed from the RAID members. They are NLCI staff again.", "info")
+    return _team_back()
+
+
+@attendance.route("/dashboard/raid-manager-dash/team/join", methods=["POST"])
+@manager_required
+def team_join():
+    """Put a RAID member in one more team; they keep the teams they already have."""
+    try:
+        roles.join_team(request.form.get("member"), request.form.get("team"))
+        flash("Added to the team.", "info")
+    except roles.RoleError as exc:
+        flash(str(exc), "error")
+    return _team_back()
+
+
+@attendance.route("/dashboard/raid-manager-dash/team/leave", methods=["POST"])
+@manager_required
+def team_leave():
+    """Take a member out of one team; they stay a RAID member."""
+    try:
+        team_id = int(request.form.get("team", ""))
+    except ValueError:
+        abort(400)
+    roles.leave_team(request.form.get("member"), team_id)
+    flash("Removed from the team.", "info")
+    return _team_back()
+
+
+@attendance.route("/dashboard/raid-manager-dash/team/create", methods=["POST"])
+@manager_required
+def team_create():
+    try:
+        name = roles.create_team(request.form.get("name"), session.get("user_email"))
+        log_action("attendance", "raid_team_create", f"created the team {name}")
+        flash(f"Team “{name}” created.", "info")
+    except roles.RoleError as exc:
+        flash(str(exc), "error")
+    return _team_back()
+
+
+@attendance.route("/dashboard/raid-manager-dash/team/<int:team_id>/rename", methods=["POST"])
+@manager_required
+def team_rename(team_id):
+    try:
+        roles.rename_team(team_id, request.form.get("name"))
+        flash("Team renamed.", "info")
+    except roles.RoleError as exc:
+        flash(str(exc), "error")
+    return _team_back()
+
+
+@attendance.route("/dashboard/raid-manager-dash/team/<int:team_id>/delete", methods=["POST"])
+@manager_required
+def team_delete(team_id):
+    roles.delete_team(team_id)
+    log_action("attendance", "raid_team_delete", f"deleted team #{team_id}")
+    flash("Team deleted. Its members are still RAID members.", "info")
+    return _team_back()
 
 
 @attendance.route("/dashboard/raid-manager-dash/team/assign", methods=["POST"])
 @manager_required
 def team_assign():
-    """A manager hands a task to someone on their own team; it shows up in
-    that person's My Week, marked as assigned."""
+    """A manager hands a task to a RAID member; it shows up in that person's
+    My Week, marked as assigned."""
     me = (session.get("user_email") or "").lower()
     member = (request.form.get("member") or "").strip().lower()
     title = " ".join((request.form.get("title") or "").split())
@@ -655,15 +719,10 @@ def team_assign():
         priority = 2
     if priority not in PRIORITIES:
         priority = 2
-    back = redirect(url_for("attendance.manager_dashboard") + "#my-team")
+    back = _team_back()
 
-    conn = get_conn()
-    on_team = conn.execute(
-        "SELECT 1 FROM team_members WHERE manager_email = ? AND member_email = ?", (me, member)
-    ).fetchone()
-    conn.close()
-    if not on_team:
-        flash("You can only assign tasks to people on your team.", "error")
+    if member not in {m["email"] for m in roles.members()}:
+        flash("You can only assign tasks to RAID members.", "error")
         return back
     if not title:
         flash("Give the task a title.", "error")
@@ -680,19 +739,6 @@ def team_assign():
     assign_task(member, me, title, notes, due, priority)
     flash("Task assigned.", "info")
     return back
-
-
-@attendance.route("/dashboard/raid-manager-dash/team/remove", methods=["POST"])
-@manager_required
-def team_remove():
-    me = (session.get("user_email") or "").lower()
-    member = (request.form.get("member") or "").strip().lower()
-    conn = get_conn()
-    conn.execute("DELETE FROM team_members WHERE manager_email = ? AND member_email = ?", (me, member))
-    conn.commit()
-    conn.close()
-    flash("Removed from your team.", "info")
-    return redirect(url_for("attendance.manager_dashboard") + "#my-team")
 
 
 @attendance.route("/attendance/request/<int:record_id>/approve", methods=["POST"])

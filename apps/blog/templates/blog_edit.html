@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}RAIDsystem — Edit Post{% endblock %}
 {% block breadcrumb %}<a href="/">Home</a> / <a href="{{ url_for('blog.index') }}">Blog</a> / Edit{% endblock %}
+{% block page_info %}<strong>Edit post</strong><p>Change this post’s title or text (written in Markdown), add or remove attachments, or switch it between internal and public.</p>{% endblock %}
 {% block content %}
 <h2>Edit Post</h2>
 <form class="blog-form" method="post" enctype="multipart/form-data">

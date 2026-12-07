@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}RAIDsystem — Mark Attendance{% endblock %}
-{% block breadcrumb %}<a href="/">Home</a> / Attendance / Mark{% if nav_current_level is defined and nav_current_level <= 1.3 %} / <a href="{{ url_for('attendance.manager_dashboard') }}">RAID Manager Dash</a>{% endif %}{% endblock %}
+{% block breadcrumb %}<a href="/">Home</a> / Attendance / Mark{% from "_lock.html" import lock %} / <a href="{{ url_for('attendance.manager_dashboard') }}" {{ lock(nav_current_level is defined and nav_current_level <= 1.3, "Needs Manager access or above.") }}>RAID Manager Dash</a>{% endblock %}
+{% block page_info %}<strong>Attendance</strong><p>Your attendance calendar. Mark yourself present, or request leave or work from home; requests wait for a manager’s approval.</p>{% endblock %}
 {% block content %}
 {% if my_balance %}
 <div class="attendance-page-header">

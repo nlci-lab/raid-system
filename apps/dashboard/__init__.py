@@ -12,6 +12,7 @@ from apps.db import LIBRARY_DB, USERS_DB
 from apps.ildb import health_snapshot as ildb_health_snapshot
 from apps.library import _ensure_books_table, _ensure_loans_table
 from apps.server_status import get_status, read_error_log
+from apps import roles
 from apps.levels import (
     ADMIN_LEVEL,
     ANONYMOUS_LEVEL,
@@ -20,10 +21,14 @@ from apps.levels import (
     current_level,
     level_label,
     real_level,
+    role_name,
     tier,
 )
 
 dashboard = Blueprint("dashboard", __name__, template_folder="templates")
+
+# The roles a developer may pin on one person as an exception (see apps/roles.py).
+OVERRIDE_CHOICES = (5.0, 4.0, 3.0, 1.3, 1.2, 1.1, 1.0, 0.2, 0.1)
 
 def get_conn():
     """Connect to users.db and attach library.db (books + loans tables) so
@@ -121,8 +126,11 @@ def _dashboard_context():
         "loans": loans,
         "requests": requests,
         "access_requests": access_requests,
+        "role_rows": roles.everyone(),
+        "override_choices": OVERRIDE_CHOICES,
+        "is_developer": tier(real_level()) == 0.0,
         "level_names": LEVEL_NAMES,
-        "level_label": level_label,
+        "level_label": role_name,
         "tier": tier,
         "is_admin": is_admin,
     }
@@ -209,32 +217,46 @@ def add_user():
                 (name, email),
             )
             conn.commit()
+            if email:
+                roles.sync_user(email)
             flash(f"Added user {name}.", "info")
         except sqlite3.IntegrityError:
             flash(f"A user named {name} already exists.", "error")
         finally:
             conn.close()
-    return redirect(url_for("dashboard.index"))
+    return redirect(url_for("dashboard.admin_dashboard") + "#users")
 
 
-@dashboard.route("/dashboard/users/<int:user_id>/level", methods=["POST"])
+@dashboard.route("/dashboard/users/<int:user_id>/role-override", methods=["POST"])
 @admin_required
-def update_level(user_id):
-    raw_level = request.form.get("level", "")
-    try:
-        level = float(raw_level)
-    except ValueError:
-        abort(400)
-    if level < 0.0 or tier(level) not in LEVEL_NAMES:
-        abort(400)
+def role_override(user_id):
+    """Version 6: a person's role follows their e-mail address and the RAID
+    manager's member list, so there is no free-typed level any more. A
+    developer can still pin one exception (e.g. an outside collaborator who
+    must be treated as NLCI staff); "automatic" removes it again."""
+    if tier(real_level()) != 0.0:
+        flash("Only a developer can set a role exception.", "error")
+        return redirect(url_for("dashboard.index"))
     conn = get_conn()
-    target = conn.execute("SELECT name FROM users WHERE id = ?", (user_id,)).fetchone()
-    conn.execute("UPDATE users SET level = ? WHERE id = ?", (level, user_id))
-    conn.commit()
+    target = conn.execute("SELECT name, email FROM users WHERE id = ?", (user_id,)).fetchone()
     conn.close()
-    log_action("dashboard", "update_level", f"set level of user #{user_id} ({target['name'] if target else '?'}) to {level_label(level)} (lvl-{level:g})")
-    flash("Level updated.", "info")
-    return redirect(url_for("dashboard.index"))
+    if target is None or not target["email"]:
+        abort(404)
+    raw = request.form.get("level", "")
+    if raw in ("", "auto"):
+        level = None
+    else:
+        try:
+            level = float(raw)
+        except ValueError:
+            abort(400)
+        if level not in OVERRIDE_CHOICES:
+            abort(400)
+    roles.set_override(target["email"], level, request.form.get("note", ""), session.get("user_email", ""))
+    what = "automatic" if level is None else role_name(level)
+    log_action("dashboard", "role_override", f"role of {target['email']} set to {what}")
+    flash("Role updated.", "info")
+    return redirect(url_for("dashboard.admin_dashboard") + "#users")
 
 
 @dashboard.route("/dashboard/audit-log")

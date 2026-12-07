@@ -4,6 +4,9 @@
 
 {% macro task_row(t, n) %}
 <li class="todo-item priority-{{ t.priority }} status-{{ t.status|replace(' ', '-')|lower }}{{ ' is-done' if t.done }}{{ ' is-overdue' if t.overdue }}" data-id="{{ t.id }}">
+    <button type="button" class="todo-drag" title="Drag to reorder (or use the up / down arrow keys)" aria-label="Move {{ t.title }}: drag, or press the up or down arrow">
+        <svg viewBox="0 0 10 16" width="10" height="16" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.4"/><circle cx="7.5" cy="3" r="1.4"/><circle cx="2.5" cy="8" r="1.4"/><circle cx="7.5" cy="8" r="1.4"/><circle cx="2.5" cy="13" r="1.4"/><circle cx="7.5" cy="13" r="1.4"/></svg>
+    </button>
     <form class="todo-toggle-form" method="post" action="{{ url_for('todo.toggle', task_id=t.id) }}">
         <input type="hidden" name="week" value="{{ monday }}">
         <button type="submit" class="todo-check" role="checkbox" aria-checked="{{ 'true' if t.done else 'false' }}"
@@ -43,6 +46,7 @@
 </li>
 {% endmacro %}
 
+{% block page_info %}<strong>My Week</strong><p>Your plan for the week. Add work, set its status, and drag the dots on a row to put the list in your own order. Tasks a manager gives you are marked “Assigned by”. Use the arrows to change week.</p>{% endblock %}
 {% block content %}
 <div class="todo-page" data-week="{{ monday }}">
 
@@ -99,7 +103,7 @@
             <span>Actual status</span>
             <span></span>
         </div>
-        <ul class="todo-list">
+        <ul class="todo-list" id="todoList" data-reorder-url="{{ url_for('todo.reorder') }}">
             {% for t in tasks %}{{ task_row(t, loop.index) }}{% else %}
             <li class="todo-empty" id="todoEmpty">Nothing planned for this week yet. Press “+ Add work” to add your first item.</li>
             {% endfor %}

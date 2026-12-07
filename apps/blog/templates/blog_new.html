@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}RAIDsystem — New Post{% endblock %}
 {% block breadcrumb %}<a href="/">Home</a> / <a href="{{ url_for('blog.index') }}">Blog</a> / New{% endblock %}
+{% block page_info %}<strong>New post</strong><p>Give the post a title and upload its text as a Markdown (.md) file, with any images or files it needs. Tick “internal” if only staff should read it.</p>{% endblock %}
 {% block content %}
 <h2>New Post</h2>
 <form class="blog-form" method="post" enctype="multipart/form-data">

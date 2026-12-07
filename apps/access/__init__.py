@@ -13,7 +13,7 @@ from apps.db import USERS_DB
 from apps.blog import posts_by_author
 from apps.library import books_for_profile
 from apps.todo import week_summary
-from apps.levels import MANAGER_LEVEL, VIEWER_LEVEL, current_level, level_label, tier
+from apps.levels import ADMIN_LEVEL, VIEWER_LEVEL, current_level, level_label, role_name, tier
 
 access = Blueprint("access", __name__, template_folder="templates")
 
@@ -46,7 +46,7 @@ def manager_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         level = current_level()
-        if level is None or tier(level) > MANAGER_LEVEL:
+        if level is None or tier(level) > ADMIN_LEVEL:  # version 6: deciding access requests is an admin job
             abort(403)
         return view(*args, **kwargs)
 
@@ -63,7 +63,7 @@ def profile():
     level = current_level()
     if not user or level is None or tier(level) > VIEWER_LEVEL:
         abort(403)
-    return render_template("profile.html", user=user, email=email, level=level, level_label=level_label,
+    return render_template("profile.html", user=user, email=email, level=level, level_label=role_name,
                            week=week_summary(email), my_posts=posts_by_author(email),
                            my_books=books_for_profile(email) if tier(level) <= 4 else None)
 

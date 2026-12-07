@@ -29,7 +29,7 @@ TEXT_EXTS = (".txt", ".csv", ".md", ".json", ".geojson", ".topojson")
 
 def _require_staff():
     level = current_level()
-    if level is None or tier(level) > 4:
+    if level is None or tier(level) > 3:  # RAID members and above
         abort(403)
 
 

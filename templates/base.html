@@ -29,18 +29,30 @@
                 {% if nav_is_dev %}
                 <form class="view-as-form" method="post" action="{{ url_for('dashboard.set_view_as') }}">
                     <select name="level" onchange="this.form.submit()" aria-label="View as level">
-                        <option value="__reset__" {% if not nav_viewing_as %}selected{% endif %}>real: lvl-{{ '%g' % nav_real_level }} ({{ nav_level_label(nav_real_level) }})</option>
+                        <option value="__reset__" {% if not nav_viewing_as %}selected{% endif %}>{{ nav_level_label(nav_real_level) }}</option>
                         {% for lvl in nav_view_as_levels %}
-                        <option value="{{ '%g' % lvl }}" {% if nav_viewing_as and nav_current_level == lvl %}selected{% endif %}>view as lvl-{{ '%g' % lvl }} ({{ nav_level_label(lvl) }})</option>
+                        <option value="{{ '%g' % lvl }}" {% if nav_viewing_as and nav_current_level == lvl %}selected{% endif %}>View as {{ nav_level_label(lvl) }}</option>
                         {% endfor %}
                     </select>
                 </form>
                 {% else %}
-                <span class="level-badge">lvl-{{ '%g' % nav_current_level }} ({{ nav_level_label(nav_current_level) }})</span>
+                <span class="level-badge">{{ nav_level_label(nav_current_level) }}</span>
                 {% endif %}
-                <a class="user-icon" href="{{ url_for('access.profile') }}" title="{{ session.get('user_email') }}" aria-label="Profile">
+                <div class="notif" id="notif">
+                    <button type="button" class="notif-btn" id="notifBtn" aria-label="Notifications" aria-haspopup="true" aria-expanded="false" title="Notifications">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                        <span class="notif-badge" id="notifBadge" hidden>0</span>
+                    </button>
+                    <div class="notif-panel" id="notifPanel" hidden>
+                        <div class="notif-head"><strong>Notifications</strong><button type="button" class="notif-all" id="notifAll">Mark all read</button></div>
+                        <ul class="notif-list" id="notifList"></ul>
+                    </div>
+                </div>
+                {% from "_lock.html" import lock %}
+                <a class="user-icon" href="{{ url_for('access.profile') }}" title="{{ session.get('user_email') }}" aria-label="Profile" {{ lock(nav_current_level < 5, "Profiles are for NLCI staff (@nlife.in accounts).") }}>
                     <span class="user-avatar">{{ (session.get('user_email') or '?')[0]|upper }}</span>
                 </a>
+                {% if nav_current_level >= 5 %}<a class="header-logout" href="{{ url_for('auth.logout') }}">Log out</a>{% endif %}
             </div>
             {% endif %}
         </div>
@@ -51,11 +63,31 @@
             </a>
             {% endif %}
             <div class="breadcrumb">{% block breadcrumb %}{% endblock %}</div>
+            {% set _page_info %}{% block page_info %}{% endblock %}{% endset %}
+            {% if _page_info|trim %}
+            <details class="page-info" id="pageInfo">
+                <summary aria-label="About this page" title="About this page">i</summary>
+                <div class="page-info-panel" role="note">{{ _page_info }}</div>
+            </details>
+            {% endif %}
         </div>
     </header>
     <main>
         {% block content %}{% endblock %}
     </main>
+    <div id="lock-modal" class="modal-overlay lock-overlay" hidden>
+        <div class="modal lock-modal" role="alertdialog" aria-modal="true" aria-labelledby="lockTitle" aria-describedby="lockWhy">
+            <div class="lock-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+            <h3 id="lockTitle">Permission not allowed</h3>
+            <p id="lockWhy" class="lock-why"></p>
+            <p class="lock-role">You are signed in as <strong>{{ nav_level_label(nav_current_level) }}</strong>.</p>
+            <div class="lock-actions">
+                {% if session.get('logged_in') %}<a class="lock-request" href="{{ url_for('access.request_access_page') }}">Request access</a>
+                {% else %}<a class="lock-request" href="{{ url_for('auth.login') }}">Get Started</a>{% endif %}
+                <button type="button" class="lock-ok" id="lockOk">OK</button>
+            </div>
+        </div>
+    </div>
     <div id="detail-modal" class="modal-overlay" hidden>
         <div class="modal" role="dialog" aria-modal="true">
             <button type="button" class="modal-close" aria-label="Close">&times;</button>
@@ -118,6 +150,68 @@
     (function () {
         // Back button: go to the previous page of this app; with nowhere to go back to
         // (page opened directly / in a new tab) the link falls through to the home page.
+        // "i" about-this-page popover: closes on an outside click or Esc; on a tabbed page it
+        // shows the note for the tab that is open (entries marked data-info-tab="...").
+        var info = document.getElementById("pageInfo");
+        if (info) {
+            var showTab = function () {
+                var active = document.querySelector("[data-simple-tabs] .dashboard-top-tab.active");
+                var nav = document.querySelector(".dashboard-sidebar .dashboard-nav-item.active");
+                var key = active ? active.dataset.tab : (nav ? nav.dataset.target : null);
+                info.querySelectorAll("[data-info-tab]").forEach(function (n) { n.hidden = n.dataset.infoTab !== key; });
+            };
+            info.addEventListener("toggle", function () { if (info.open) showTab(); });
+            document.addEventListener("click", function (e) {
+                if (e.target.closest && e.target.closest(".dashboard-top-tab, .dashboard-nav-item")) setTimeout(showTab, 0);
+                else if (info.open && !info.contains(e.target)) info.open = false;
+            });
+            document.addEventListener("keydown", function (e) { if (e.key === "Escape") info.open = false; });
+        }
+        // Notification bell: the list is fetched live from /notifications.json.
+        var bell = document.getElementById("notifBtn");
+        if (bell) {
+            var panel = document.getElementById("notifPanel"), list = document.getElementById("notifList"),
+                badge = document.getElementById("notifBadge");
+            var post = function (body) {
+                return fetch("{{ url_for('notifications.mark_read') }}", {method: "POST", body: new URLSearchParams(body),
+                    headers: {"Content-Type": "application/x-www-form-urlencoded"}});
+            };
+            var draw = function (data) {
+                badge.hidden = !data.unread;
+                badge.textContent = data.unread > 9 ? "9+" : data.unread;
+                list.innerHTML = "";
+                if (!data.items.length) {
+                    var empty = document.createElement("li");
+                    empty.className = "notif-empty"; empty.textContent = "You're all caught up.";
+                    list.appendChild(empty); return;
+                }
+                data.items.forEach(function (n) {
+                    var li = document.createElement("li"), a = document.createElement("a");
+                    li.className = "notif-item notif-" + n.tone + (n.read ? " is-read" : "");
+                    a.href = n.url;
+                    var kind = document.createElement("span"); kind.className = "notif-kind"; kind.textContent = n.kind;
+                    var text = document.createElement("span"); text.className = "notif-text"; text.textContent = n.text;
+                    a.appendChild(kind); a.appendChild(text); li.appendChild(a);
+                    a.addEventListener("click", function () { if (!n.read) post({key: n.key}); });
+                    list.appendChild(li);
+                });
+            };
+            var load = function () {
+                fetch("{{ url_for('notifications.feed') }}", {headers: {"Accept": "application/json"}})
+                    .then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { if (d) draw(d); })
+                    .catch(function () {});
+            };
+            var setOpen = function (open) {
+                panel.hidden = !open; bell.setAttribute("aria-expanded", open);
+                if (open) { if (window.innerWidth <= 600) panel.style.top = (bell.getBoundingClientRect().bottom + 8) + "px"; load(); }
+            };
+            bell.addEventListener("click", function () { setOpen(panel.hidden); });
+            document.getElementById("notifAll").addEventListener("click", function () { post({all: 1}).then(load); });
+            document.addEventListener("click", function (e) { if (!panel.hidden && !e.target.closest("#notif")) setOpen(false); });
+            document.addEventListener("keydown", function (e) { if (e.key === "Escape") setOpen(false); });
+            load();
+            setInterval(function () { if (!document.hidden && panel.hidden) load(); }, 120000);
+        }
         var back = document.getElementById("headerBack");
         if (!back) return;
         back.addEventListener("click", function (e) {

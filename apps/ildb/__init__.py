@@ -9,6 +9,7 @@ achieved/RAID_Digital_Ecosystem.md, Ch. 6 "Indian Language Database").
 """
 
 import math
+import re
 import sqlite3
 from functools import wraps
 
@@ -92,17 +93,37 @@ def viewer_required(view):
     return wrapped
 
 
-LANGUAGES_COLUMNS = ["Language", "ISO code", "Family", "Script", "Status", "EGIDS", "Scripture", "Population"]
+def _optional_column(conn, table, value_candidates):
+    """{language id: value} from a related table, if that table and one of the
+    candidate value columns exist. Used for the list's Population / Scripture
+    columns; skipped quietly on a database that doesn't have them."""
+    if not _table_exists(conn, table):
+        return {}
+    lang_table = _language_table(conn)
+    info = _table_info(conn, table)
+    link = _link_column(conn, table, lang_table) if lang_table else None
+    by_lower = {c[1].lower(): c[1] for c in info}
+    value = next((by_lower[v.lower()] for v in value_candidates if v.lower() in by_lower), None)
+    if not link or not value:
+        return {}
+    out = {}
+    for lid, v in conn.execute(f'SELECT "{link}", "{value}" FROM "{table}"').fetchall():
+        out.setdefault(lid, v)
+    return out
+
+
+LIST_CELL_MAX = 60  # long text is cut in the list; the detail page has all of it
 
 
 @ildb.route("/languages")
 @viewer_required
 def languages():
-    """Read-only table of languages from ildb.db. Foreign keys are resolved
-    to readable values (EGIDS level via EGIDS_level, scripture status via
-    translation_project, population via population). Opened read-only and
-    never created if missing."""
-    rows = []
+    """Read-only table of languages from ildb.db. Columns come from the
+    language table itself (foreign keys shown as text), so a different
+    database layout still lists; Population and Scripture are added when
+    the tables for them exist. Each name links to its detail page. Opened
+    read-only and never created if missing."""
+    columns, rows = ["Language"], []
     error = None
 
     if not ILDB_DB.exists():
@@ -110,62 +131,132 @@ def languages():
     else:
         conn = sqlite3.connect(f"file:{ILDB_DB.as_posix()}?mode=ro", uri=True)
         try:
-            rows = conn.execute(
-                """
-                SELECT l.language_ID, l.language_name, l.iso_code, l.LgFly, l.script, l.Lg_Status,
-                       el.Level, tp.Scripture_status,
-                       (SELECT p.Estimated_population FROM population p
-                        WHERE p.Language_ID = l.language_ID LIMIT 1)
-                FROM language l
-                LEFT JOIN EGIDS_level el ON l.EGIDS_Status = el.Status_ID
-                LEFT JOIN translation_project tp ON tp.Language_ID = l.language_ID
-                ORDER BY l.language_name
-                """
-            ).fetchall()
+            lang_table = _language_table(conn)
+            if not lang_table:
+                raise sqlite3.DatabaseError("no language table")
+            info = _table_info(conn, lang_table)
+            names = [c[1] for c in info]
+            types = {c[1]: c[2] for c in info}
+            fks = _fk_map(conn, lang_table)
+            pk = _pk_column(conn, lang_table) or next(
+                (n for n in names if n.lower() in ("language_id", "id")), names[0]
+            )
+            name_col = _language_name_column(names)
+            order = f'ORDER BY "{name_col}"' if name_col else ""
+            cache = {}
+            data = []
+            for raw in conn.execute(f'SELECT * FROM "{lang_table}" {order}').fetchall():
+                record = dict(zip(names, raw))
+                fields = _row_values(conn, record, names, types, fks, {pk, name_col}, cache)
+                data.append((record[pk], record.get(name_col) if name_col else record[pk], fields))
+
+            # keep only columns that have a value somewhere
+            labels = [(f[0], f[1]) for f in (data[0][2] if data else [])]
+            keep = [i for i in range(len(labels)) if any(d[2][i][2] not in (None, "") for d in data)]
+            columns += [labels[i][1] for i in keep]
+            pop = _optional_column(conn, "population", ["Estimated_population"])
+            scripture = _optional_column(conn, "translation_project", ["Scripture_status"])
+            if pop:
+                columns.append("Population")
+            if scripture:
+                columns.append("Scripture")
+            for lid, name, fields in data:
+                cells = []
+                for i in keep:
+                    v = fields[i][2]
+                    if isinstance(v, str) and len(v) > LIST_CELL_MAX:
+                        v = v[:LIST_CELL_MAX].rstrip() + "…"
+                    cells.append(v)
+                if pop:
+                    cells.append(pop.get(lid))
+                if scripture:
+                    cells.append(scripture.get(lid))
+                rows.append((lid, name, *cells))
         except sqlite3.DatabaseError:
             error = "ildb.db couldn't be read."
+            rows = []
         finally:
             conn.close()
 
-    return render_template("languages.html", columns=LANGUAGES_COLUMNS, rows=rows, error=error)
+    return render_template("languages.html", columns=columns, rows=rows, error=error)
 
 
 # ---- Language detail page -------------------------------------------------
-# One page per language: everything ildb.db holds about it. The real database
-# and the demo seed don't have identical tables/columns, so the page reads
-# whatever exists (PRAGMA) instead of hard-coding one schema. Sections are
-# listed in display order; a table that's missing or has no rows for the
-# language is simply left out.
-DETAIL_SECTIONS = [
-    ("Alternate names", "alternate_name"),
-    ("Population", "population"),
-    ("Literacy", "literacy"),
-    ("Religion", "religion_profile"),
-    ("Bible translation", "translation_project"),
-    ("Survey", "survey"),
-    ("Locations", "language_location"),
-    ("Organizations", "language_organization"),
-    ("Media resources", "media_resource"),
+# Fully schema-driven: nothing here names a table or column the page depends
+# on. Whatever ildb.db holds about a language is shown, by walking the
+# foreign-key graph out from the language:
+#   * every column of the language row (quick-facts box, or a text section
+#     when the value is long; foreign keys like family_id / egids_id shown
+#     as readable text),
+#   * every table that points at language -- by a declared foreign key, or a
+#     column called language_id / languageid / lang_id / lg_id. That covers
+#     direct tables (alternate names) and link tables (language_country,
+#     language_survey, ...); a link table's target row is folded into the
+#     same section, so "language_survey" shows the survey's own columns,
+#   * every table that points at one of those (survey -> survey_photo,
+#     people_group -> literacy, ...), however many steps away.
+# Values are shown by kind: yes/no flags as Yes/No, big numbers with
+# separators, links as links. Add a table or column to the database and it
+# appears on the page with no code change. The dicts below only give
+# friendlier names and an order to tables we already know.
+SECTION_ORDER = [
+    "alternate_name", "alternative_name", "population", "literacy",
+    "religion_profile", "translation_project", "survey", "language_location",
+    "language_organization", "media_resource",
 ]
+SECTION_TITLES = {
+    "alternate_name": "Alternate names",
+    "religion_profile": "Religion",
+    "translation_project": "Bible translation",
+    "language_location": "Locations",
+    "language_organization": "Organizations",
+    "media_resource": "Media resources",
+}
+FIELD_LABELS = {
+    "iso_code": "ISO 639-3",
+    "LgFly": "Language family code",
+    "Lg_Status": "Status",
+    "grn_rolv": "GRN / ROLV",
+    "GRN_ROLV": "GRN / ROLV",
+}
 
 # Readable label column for a foreign-key target table (lower-case table
-# name -> candidate columns, first one that exists wins).
+# name -> candidate columns, first one that exists wins). Tables not listed
+# fall back to: a column called name / label / title, else the first column
+# with "name" in it, else the first text column.
 LABEL_COLUMNS = {
     "state": ["State/Union_Territory", "State_Name"],
     "strategic_zone": ["Zone_name"],
     "organization": ["organizationName"],
     "location": ["Location", "CountryNames"],
-    "egids_level": ["Label", "Level"],
 }
+
+# Integer columns with these names are yes/no flags.
+FLAG_NAMES = {
+    "confirmed", "active", "enabled", "verified", "available", "revised",
+    "approved", "completed", "published", "primary", "standard",
+}
+
+_LANG_ID_RE = re.compile(r"^(language|lang|lg)_?id$", re.I)
+LONG_TEXT = 90        # a language-row value longer than this gets its own section
+MAX_MERGED_COLS = 6   # columns folded in from a link table's target row
+MAX_NODES = 60        # safety cap on how many tables one page walks
 
 
 def _pretty(name, is_fk=False):
     """Column name -> heading: 'StateID' -> 'State', 'Bt_status' -> 'BT status'."""
-    import re
+    if name.isupper() and (len(name) > 3 or "_" in name):
+        name = name.lower()  # ALTERNATIVE_NAME -> alternative name (ISO, URL stay as acronyms)
     if is_fk:
         name = re.sub(r"_?id$", "", name, flags=re.I) or name
-    if name.islower() or "_" in name:
+    if "_" not in name and re.search(r"[a-z][A-Z]", name):
+        # MapAvailable / organizationType -> "Map available" / "Organization type"
+        words = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name).split()
+        name = " ".join(w if w.isupper() else w.lower() for w in words)
+    if name.islower() or "_" in name or name != name.strip():
         name = name.replace("_", " ").strip()
+        name = name[:1].upper() + name[1:]
+    elif name[:1].islower():
         name = name[:1].upper() + name[1:]
     for a in ("BT", "NT", "OT", "EGIDS", "ISO", "L1", "L2", "GRN", "ROLV"):
         name = re.sub(rf"\b{a}\b", a, name, flags=re.I)
@@ -182,75 +273,397 @@ def _table_info(conn, table):
     return conn.execute(f'PRAGMA table_info("{table}")').fetchall()
 
 
-def _language_id_column(columns):
-    for c in columns:
-        if c.lower() in ("language_id", "languageid"):
-            return c
-    return None
+def _fk_map(conn, table):
+    """{column: (target table, target column or None)} for a table's foreign keys."""
+    return {
+        fk[3]: (fk[2], fk[4])
+        for fk in conn.execute(f'PRAGMA foreign_key_list("{table}")').fetchall()
+    }
+
+
+def _pk_column(conn, table):
+    pks = [c[1] for c in _table_info(conn, table) if c[5]]
+    return pks[0] if len(pks) == 1 else None
+
+
+def _label_column(conn, table, cache):
+    key = ("label-col", table.lower())
+    if key in cache:
+        return cache[key]
+    info = _table_info(conn, table)
+    by_lower = {c[1].lower(): c[1] for c in info}
+    pk = {c[1] for c in info if c[5]}
+    found = None
+    for cand in LABEL_COLUMNS.get(table.lower(), []):
+        if cand.lower() in by_lower:
+            found = by_lower[cand.lower()]
+            break
+    if found is None:
+        found = next((by_lower[n] for n in ("name", "label", "title") if n in by_lower), None)
+    if found is None:
+        found = next((c[1] for c in info if c[1] not in pk and "name" in c[1].lower()), None)
+    if found is None:
+        found = next(
+            (c[1] for c in info
+             if c[1] not in pk and any(t in (c[2] or "").upper() for t in ("CHAR", "TEXT", "CLOB"))),
+            None,
+        )
+    cache[key] = found
+    return found
 
 
 def _label_for(conn, target_table, target_col, value, cache):
-    """Readable text for a foreign-key value (e.g. StateID 5 -> 'Kerala')."""
+    """Readable text for a foreign-key value (e.g. state_id 5 -> 'Kerala',
+    egids_id 3 -> '6a \u2013 Vigorous')."""
     if value is None:
         return None
     key = (target_table.lower(), target_col, value)
     if key in cache:
         return cache[key]
     label = value
-    for cand in LABEL_COLUMNS.get(target_table.lower(), []):
-        if cand.lower() in [c[1].lower() for c in _table_info(conn, target_table)]:
+    target_col = target_col or _pk_column(conn, target_table)
+    if target_col:
+        by_lower = {c[1].lower(): c[1] for c in _table_info(conn, target_table)}
+        if "level" in by_lower and "label" in by_lower:
             row = conn.execute(
-                f'SELECT "{cand}" FROM "{target_table}" WHERE "{target_col}" = ?', (value,)
+                f'SELECT "{by_lower["level"]}", "{by_lower["label"]}" FROM "{target_table}" WHERE "{target_col}" = ?',
+                (value,),
             ).fetchone()
             if row and row[0] not in (None, ""):
-                label = row[0]
-            break
+                label = f"{row[0]} \u2013 {row[1]}" if row[1] not in (None, "") else row[0]
+        else:
+            label_col = _label_column(conn, target_table, cache)
+            if label_col:
+                row = conn.execute(
+                    f'SELECT "{label_col}" FROM "{target_table}" WHERE "{target_col}" = ?', (value,)
+                ).fetchone()
+                if row and row[0] not in (None, ""):
+                    label = row[0]
     cache[key] = label
     return label
 
 
-def _section_rows(conn, table, language_id, cache):
-    """(columns, rows) for one related table, ids hidden, foreign keys shown
-    as readable text. None when the table is missing or empty for this language."""
-    if not _table_exists(conn, table):
-        return None
+def _display(value, declared_type, name):
+    """Value as it should read on the page."""
+    if isinstance(value, (bytes, bytearray)):
+        return f"({len(value)} bytes)"
+    d = (declared_type or "").upper()
+    n = name.lower()
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value in (0, 1) and (
+        d.startswith(("TINYINT", "BOOL", "BIT")) or n.startswith(("is_", "has_")) or n.endswith("_flag")
+        or n in FLAG_NAMES
+    ):
+        return "Yes" if value else "No"
+    if isinstance(value, int) and not isinstance(value, bool) and abs(value) >= 10000:
+        return f"{value:,}"
+    return value
+
+
+def _language_table(conn):
+    row = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND lower(name) = 'language'"
+    ).fetchone()
+    return row[0] if row else None
+
+
+def _link_column(conn, table, lang_table):
+    """The column that points a row of `table` at a language, if it has one."""
+    for col, (target, _to) in _fk_map(conn, table).items():
+        if target.lower() == lang_table.lower():
+            return col
+    for c in _table_info(conn, table):
+        if _LANG_ID_RE.match(c[1]):
+            return c[1]
+    return None
+
+
+def _entity_extras(conn, table, cache):
+    """Columns of a link table's target row worth folding into the section:
+    everything except its id and its label (the label is already shown as the
+    foreign-key value). A pure lookup (id + name) has none."""
+    key = ("extras", table.lower())
+    if key in cache:
+        return cache[key]
+    label_col = _label_column(conn, table, cache)
+    out = [
+        (c[1], c[2]) for c in _table_info(conn, table)
+        if not c[5] and c[1] != label_col
+    ][:MAX_MERGED_COLS]
+    cache[key] = out
+    return out
+
+
+def _title_for(table):
+    t = table.lower()
+    if t in SECTION_TITLES:
+        return SECTION_TITLES[t]
+    if t.startswith("language_") and len(t) > len("language_"):
+        table = table[len("language_"):]
+    return _pretty(table)
+
+
+def _fetch(conn, table, lang_table, pred, language_id, hide, via, cache):
+    """(headings, rows) for one table. Ids are hidden, foreign keys shown as
+    text, a link table's target row folded in, empty columns dropped.
+    None when there is nothing to show."""
     info = _table_info(conn, table)
-    names = [c[1] for c in info]
-    lang_col = _language_id_column(names)
-    if not lang_col:
-        return None
-    fks = {
-        fk[3]: (fk[2], fk[4])
-        for fk in conn.execute(f'PRAGMA foreign_key_list("{table}")').fetchall()
-    }
-    pk_cols = {c[1] for c in info if c[5]}
-    # Hide the language link and bare primary keys; keep foreign keys (they get
-    # resolved to text). A composite key like (LanguageID, locationID) is all
-    # foreign keys, so only a single-column key counts as a bare id here.
-    hidden = {lang_col}
+    types = {c[1]: c[2] for c in info}
+    fks = _fk_map(conn, table)
+    pk_cols = [c[1] for c in info if c[5]]
+    hidden = set(hide)
+    # A composite key like (language_id, country_id) is all foreign keys, so
+    # only a single-column key counts as a bare id.
     if len(pk_cols) == 1:
-        hidden |= pk_cols
-    shown = [n for n in names if n not in hidden]
-    raw = conn.execute(
-        f'SELECT {", ".join(chr(34) + n + chr(34) for n in shown)} FROM "{table}" WHERE "{lang_col}" = ?',
-        (language_id,),
-    ).fetchall()
+        hidden |= set(pk_cols)
+    shown = [c[1] for c in info if c[1] not in hidden]
+    if not shown:
+        return None
+    sql = f'SELECT {", ".join(chr(34) + n + chr(34) for n in shown)} FROM "{table}" WHERE {pred}'
+    raw = conn.execute(sql, {"lid": language_id}).fetchall()
     if not raw:
         return None
+    # The column we arrived by (a child table's foreign key to its parent)
+    # is redundant when every row shares one parent.
+    if via in shown:
+        i = shown.index(via)
+        if len({r[i] for r in raw}) == 1:
+            shown.pop(i)
+            raw = [tuple(v for j, v in enumerate(r) if j != i) for r in raw]
+            if not shown:
+                return None
+
+    # Column plan: each column, then (for link-table targets) the target's extras.
+    plan = []  # (heading, kind, ...)
+    target_of = {}
+    for n in shown:
+        plan.append(("col", n))
+        if n in fks and n != via and fks[n][0].lower() != lang_table.lower() and _table_exists(conn, fks[n][0]):
+            target = fks[n][0]
+            to = fks[n][1] or _pk_column(conn, target)
+            if to:
+                target_of[n] = (target, to)
+                tfks = _fk_map(conn, target)
+                for ename, etype in _entity_extras(conn, target, cache):
+                    plan.append(("extra", n, ename, etype, ename in tfks))
+
+    entity_rows = {}
+
+    def entity_value(fk_col, ename, etype, key):
+        target, to = target_of[fk_col]
+        ck = (target.lower(), to, key)
+        if ck not in entity_rows:
+            cols = [c[1] for c in _table_info(conn, target)]
+            r = conn.execute(f'SELECT * FROM "{target}" WHERE "{to}" = ?', (key,)).fetchone()
+            entity_rows[ck] = dict(zip(cols, r)) if r else {}
+        v = entity_rows[ck].get(ename)
+        efks = _fk_map(conn, target)
+        if v is not None and ename in efks:
+            v = _label_for(conn, efks[ename][0], efks[ename][1], v, cache)
+        return _display(v, etype, ename)
+
     rows = []
     for r in raw:
+        by_col = dict(zip(shown, r))
         out = []
-        for n, v in zip(shown, r):
-            if n in fks:
-                v = _label_for(conn, fks[n][0], fks[n][1], v, cache)
-            out.append(v)
+        for step in plan:
+            if step[0] == "col":
+                n = step[1]
+                v = by_col[n]
+                if n in fks:
+                    v = _label_for(conn, fks[n][0], fks[n][1], v, cache)
+                out.append(_display(v, types.get(n), n))
+            else:
+                _, fk_col, ename, etype, _is_fk = step
+                key = by_col[fk_col]
+                out.append(entity_value(fk_col, ename, etype, key) if key is not None else None)
         rows.append(out)
-    # drop columns that are empty in every row, and tidy the headings
-    keep = [i for i in range(len(shown)) if any(r[i] not in (None, "") for r in rows)]
+
+    keep = [i for i in range(len(plan)) if any(r[i] not in (None, "") for r in rows)]
     if not keep:
         return None
-    headings = [_pretty(shown[i], shown[i] in fks) for i in keep]
+    headings, seen = [], set()
+    for i in keep:
+        step = plan[i]
+        h = _pretty(step[1], step[1] in fks) if step[0] == "col" else _pretty(step[2], step[4])
+        if h.lower() in seen and step[0] == "extra":
+            h = f"{_pretty(step[1], True)} {h[:1].lower()}{h[1:]}"
+        seen.add(h.lower())
+        headings.append(h)
     return headings, [[r[i] for i in keep] for r in rows]
+
+
+def _discover_sections(conn, lang_table, language_id, cache):
+    """Walk the foreign-key graph out from the language. Returns
+    [{'title', 'table', 'columns', 'rows'}] for every table with data."""
+    tables = [
+        r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        ).fetchall()
+        if r[0].lower() != lang_table.lower()
+    ]
+    by_lower = {t.lower(): t for t in tables}
+    fks = {t: _fk_map(conn, t) for t in tables}
+
+    def target(t, col):
+        """(target table, target column) of one of t's foreign keys, or None."""
+        tgt, to = fks[t][col]
+        tt = by_lower.get(tgt.lower())
+        to = to or (_pk_column(conn, tt) if tt else None)
+        return (tt, to) if tt and to else None
+
+    # reached[table] = how to select this language's rows from it.
+    reached = {}
+    order = []
+    for t in tables:
+        link = _link_column(conn, t, lang_table)
+        if link:
+            reached[t] = {"pred": f'"{link}" = :lid', "hide": {link}, "via": None, "depth": 0}
+            order.append(t)
+
+    # Entities: a link table's target rows (people_group, survey, ...). They
+    # are folded into the link table's section, but their children
+    # (literacy, survey_photo, ...) are real sections, so we walk from them
+    # too. A bare lookup (id + name, like country) is not walked from -- that
+    # would pull in rows that have nothing to do with this language.
+    nodes = [(t, reached[t]["pred"], 0) for t in order]
+    entity_seen = set()
+    i = 0
+    while i < len(nodes) and len(nodes) < MAX_NODES:
+        node, pred, depth = nodes[i]
+        i += 1
+        # forward: a section's foreign keys lead to entities
+        if node in reached:
+            for col in fks[node]:
+                if col in reached[node]["hide"] or col == reached[node]["via"]:
+                    continue
+                tt = target(node, col)
+                if not tt or tt[0] in reached or tt[0] in entity_seen:
+                    continue
+                if not _entity_extras(conn, tt[0], cache):
+                    continue
+                entity_seen.add(tt[0])
+                epred = f'"{tt[1]}" IN (SELECT "{col}" FROM "{node}" WHERE {pred})'
+                nodes.append((tt[0], epred, depth + 1))
+        # reverse: tables that point at this node
+        for z in tables:
+            if z in reached or z == node or z in entity_seen:
+                continue
+            for col in fks[z]:
+                tt = target(z, col)
+                if tt and tt[0] == node:
+                    zpred = f'"{col}" IN (SELECT "{tt[1]}" FROM "{node}" WHERE {pred})'
+                    reached[z] = {"pred": zpred, "hide": set(), "via": col, "depth": depth + 1}
+                    order.append(z)
+                    nodes.append((z, zpred, depth + 1))
+                    break
+
+    found = []
+    for t in order:
+        r = reached[t]
+        data = _fetch(conn, t, lang_table, r["pred"], language_id, r["hide"], r["via"], cache)
+        if data:
+            found.append({"table": t, "columns": data[0], "rows": data[1], "depth": r["depth"]})
+
+    def sort_key(sec):
+        t = sec["table"].lower()
+        return (sec["depth"], SECTION_ORDER.index(t) if t in SECTION_ORDER else len(SECTION_ORDER), t)
+
+    found.sort(key=sort_key)
+    for sec in found:
+        sec["title"] = _title_for(sec["table"])
+    return found
+
+
+def _row_values(conn, record, names, types, fks, skip, cache):
+    """[(column, label, value, is_egids)] for one language row, foreign keys
+    shown as text. EGIDS is either a foreign key (shown as "level - label")
+    or a bare Status_ID in the row."""
+    out = []
+    for n in names:
+        if n in skip:
+            continue
+        v = record[n]
+        is_egids = "egids" in n.lower()
+        if v not in (None, ""):
+            if n in fks:
+                v = _label_for(conn, fks[n][0], fks[n][1], v, cache)
+            elif is_egids and _table_exists(conn, "EGIDS_level"):
+                cols = [c[1].lower() for c in _table_info(conn, "EGIDS_level")]
+                found = conn.execute(
+                    "SELECT Level" + (", Label" if "label" in cols else ", NULL")
+                    + " FROM EGIDS_level WHERE Status_ID = ?", (v,)
+                ).fetchone()
+                if found:
+                    v = f"{found[0]} – {found[1]}" if found[1] else found[0]
+            v = _display(v, types.get(n), n)
+        label = "EGIDS" if is_egids else (FIELD_LABELS.get(n) or _pretty(n, n in fks))
+        out.append((n, label, v, is_egids))
+    return out
+
+
+def _language_name_column(names):
+    return next((n for n in names if n.lower() == "language_name"), None) or next(
+        (n for n in names if n.lower() == "name"), None
+    ) or next((n for n in names if "name" in n.lower()), None)
+
+
+# Headline numbers lifted into the quick-facts box if a section has them:
+# (label, heading to look for).
+STAT_TILES = [
+    ("Speakers", "Estimated population"),
+    ("Christians", "Christian population"),
+    ("Literacy L1", "Literacy L1"),
+    ("Literacy L2", "Literacy L2"),
+]
+
+
+def _format_number(value):
+    """5000 / '5000' -> '5,000'; anything else comes back unchanged."""
+    try:
+        text = str(value).strip()
+        if text.lstrip("-").isdigit():
+            return f"{int(text):,}"
+    except (TypeError, ValueError):
+        pass
+    return value
+
+
+def _norm(text):
+    return re.sub(r"[^a-z0-9]", "", str(text).lower()).rstrip("s")
+
+
+def _build_cards(sections):
+    """Turn raw sections into display blocks and pull out the headline numbers.
+
+    One row -> label/value list; a lone column -> a plain list (alternate
+    names, countries); anything else -> a small table."""
+    stats = []
+    for label, heading in STAT_TILES:
+        for s in sections:
+            if len(s["rows"]) == 1 and heading in s["columns"]:
+                i = s["columns"].index(heading)
+                value = s["rows"][0][i]
+                if value not in (None, ""):
+                    stats.append((label, _format_number(value)))
+                s["columns"].pop(i)
+                s["rows"][0].pop(i)
+                break
+    cards = []
+    for s in sections:
+        cols, rows = s["columns"], s["rows"]
+        if not cols:
+            continue
+        if len(cols) == 1 and (len(rows) > 1 or _norm(cols[0]) == _norm(s["title"])):
+            items = [r[0] for r in rows if r[0] not in (None, "")]
+            if items:
+                cards.append({"title": s["title"], "kind": "list", "text": ", ".join(str(i) for i in items)})
+        elif len(rows) == 1:
+            pairs = [(c, v) for c, v in zip(cols, rows[0]) if v not in (None, "")]
+            if pairs:
+                cards.append({"title": s["title"], "kind": "facts", "pairs": pairs})
+        else:
+            cards.append({"title": s["title"], "kind": "table", "columns": cols, "rows": rows})
+    return stats, cards
 
 
 @ildb.route("/languages/<int:language_id>")
@@ -262,43 +675,81 @@ def language_detail(language_id):
     conn = sqlite3.connect(f"file:{ILDB_DB.as_posix()}?mode=ro", uri=True)
     conn.row_factory = None
     try:
-        info = _table_info(conn, "language")
+        lang_table = _language_table(conn)
+        if not lang_table:
+            abort(404)
+        info = _table_info(conn, lang_table)
         names = [c[1] for c in info]
+        types = {c[1]: c[2] for c in info}
+        lang_pk = _pk_column(conn, lang_table) or next(
+            (n for n in names if n.lower() in ("language_id", "id")), names[0]
+        )
         row = conn.execute(
-            'SELECT * FROM language WHERE language_ID = ?', (language_id,)
+            f'SELECT * FROM "{lang_table}" WHERE "{lang_pk}" = ?', (language_id,)
         ).fetchone()
         if row is None:
             abort(404)
         record = dict(zip(names, row))
         cache = {}
-        facts = []
-        egids = record.get("EGIDS_Status")
-        for n, v in record.items():
-            if n == "language_ID" or v in (None, ""):
+        fks = _fk_map(conn, lang_table)
+
+        name_col = _language_name_column(names)
+        name = record.get(name_col) if name_col else None
+
+        # Every column of the language row: short values go in the quick-facts
+        # box, long ones become a text section.
+        egids_text = None
+        infobox, long_cards = [], []
+        for n, label, v, is_egids in _row_values(
+            conn, record, names, types, fks, {lang_pk, name_col}, cache
+        ):
+            if v in (None, ""):
                 continue
-            if n == "EGIDS_Status":
-                # Either a key into EGIDS_level.Status_ID (demo) or the code itself.
-                found = conn.execute(
-                    "SELECT Level FROM EGIDS_level WHERE Status_ID = ?", (v,)
-                ).fetchone() if _table_exists(conn, "EGIDS_level") else None
-                v = found[0] if found else v
-                n = "EGIDS"
-            facts.append((_pretty(n), v))
-        sections = []
-        for title, table in DETAIL_SECTIONS:
-            data = _section_rows(conn, table, language_id, cache)
-            if data:
-                sections.append({"title": title, "columns": data[0], "rows": data[1]})
+            if is_egids:
+                egids_text = egids_text or str(v)
+            if isinstance(v, str) and (len(v) > LONG_TEXT or "\n" in v):
+                long_cards.append({"title": label, "kind": "text", "text": v})
+            else:
+                infobox.append((label, v))
+
+        sections = _discover_sections(conn, lang_table, language_id, cache)
     except sqlite3.DatabaseError:
         abort(500)
     finally:
         conn.close()
 
+    stats, cards = _build_cards(sections)
+    infobox.extend(stats)
+    cards = long_cards + cards
+
+    # One plain sentence up top, built only from what the database says.
+    name = name or f"Language {language_id}"
+    iso = record.get("iso_code")
+    script = record.get("script")
+    status = record.get("Lg_Status")
+    bits = []
+    if iso:
+        bits.append(f"ISO 639-3 code {iso}")
+    if script:
+        bits.append(f"written in {script} script")
+    lead = f"{name} is a language" + (" (" + "; ".join(bits) + ")" if bits else "") + "."
+    follow = []
+    if status:
+        follow.append(f"status is recorded as {status}")
+    if egids_text:
+        follow.append(f"EGIDS level is {egids_text}")
+    if follow:
+        lead += " Its " + " and its ".join(follow) + "."
+    speakers = dict(stats).get("Speakers")
+    if speakers:
+        lead += f" The estimated population is {speakers}."
+
     return render_template(
         "language_detail.html",
-        name=record.get("language_name") or "Language",
-        facts=facts,
-        sections=sections,
+        name=name,
+        lead=lead,
+        infobox=infobox,
+        cards=cards,
     )
 
 

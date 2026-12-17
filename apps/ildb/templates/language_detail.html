@@ -1,45 +1,64 @@
 {% extends "base.html" %}
 {% block title %}{{ name }}{% endblock %}
 {% block breadcrumb %}<a href="/">Home</a> / <a href="{{ url_for('ildb.languages') }}">Languages</a> / {{ name }}{% endblock %}
+{# One value: web addresses become links, everything else is plain (escaped) text. #}
+{% macro cell(v) -%}
+{%- if v is string and (v.startswith('http://') or v.startswith('https://')) -%}
+<a href="{{ v }}" target="_blank" rel="noopener noreferrer">{{ v }}</a>
+{%- elif v is none -%}
+{%- else -%}{{ v }}{%- endif -%}
+{%- endmacro %}
 {% block content %}
 <div class="dashboard-app full-width-page">
-    <div class="dashboard-content">
-        <h2>{{ name }}</h2>
+    <article class="lang-article">
+        <h1 class="lang-title">{{ name }}</h1>
 
-        <div class="lang-detail-card">
-            <dl class="lang-facts">
-                {% for label, value in facts %}
-                <div class="lang-fact"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+        <div class="lang-layout">
+        {% if infobox %}
+        <aside class="lang-infobox" aria-label="Quick facts">
+            <div class="lang-infobox-title">{{ name }}</div>
+            <table>
+                {% for label, value in infobox %}
+                <tr><th scope="row">{{ label }}</th><td>{{ cell(value) }}</td></tr>
                 {% endfor %}
-            </dl>
-        </div>
-
-        {% for s in sections %}
-        <h3 class="lang-section-title">{{ s.title }}</h3>
-        {% if s.rows|length == 1 and s.columns|length > 1 %}
-        <div class="lang-detail-card">
-            <dl class="lang-facts">
-                {% for c in s.columns %}
-                {% set v = s.rows[0][loop.index0] %}
-                {% if v is not none and v != '' %}<div class="lang-fact"><dt>{{ c }}</dt><dd>{{ v }}</dd></div>{% endif %}
-                {% endfor %}
-            </dl>
-        </div>
-        {% else %}
-        <div class="table-wrap">
-        <table class="data-table" data-no-search data-no-sort>
-            <thead><tr>{% for c in s.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
-            <tbody>
-            {% for row in s.rows %}
-            <tr>{% for v in row %}<td>{{ v if v is not none else '' }}</td>{% endfor %}</tr>
-            {% endfor %}
-            </tbody>
-        </table>
-        </div>
+            </table>
+        </aside>
         {% endif %}
-        {% endfor %}
 
-        <p><a href="{{ url_for('ildb.languages') }}">&larr; Back to all languages</a></p>
-    </div>
+        <div class="lang-body">
+        <p class="lang-lead">{{ lead }}</p>
+
+        {% for card in cards %}
+        <section class="lang-section">
+            <h2>{{ card.title }}</h2>
+            {% if card.kind == 'facts' %}
+            <table class="lang-table lang-table-facts">
+                {% for label, value in card.pairs %}
+                <tr><th scope="row">{{ label }}</th><td>{{ cell(value) }}</td></tr>
+                {% endfor %}
+            </table>
+            {% elif card.kind == 'list' %}
+            <p>{{ card.text }}</p>
+            {% elif card.kind == 'text' %}
+            <p class="lang-text">{{ cell(card.text) }}</p>
+            {% else %}
+            <div class="lang-table-scroll">
+            <table class="lang-table">
+                <thead><tr>{% for c in card.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+                <tbody>
+                {% for row in card.rows %}
+                <tr>{% for v in row %}<td>{{ cell(v) }}</td>{% endfor %}</tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            </div>
+            {% endif %}
+        </section>
+        {% endfor %}
+        </div>
+        </div>
+
+        <p class="lang-footer"><a href="{{ url_for('ildb.languages') }}">&larr; Back to all languages</a></p>
+    </article>
 </div>
 {% endblock %}

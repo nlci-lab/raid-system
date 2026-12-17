@@ -112,7 +112,7 @@ def languages():
         try:
             rows = conn.execute(
                 """
-                SELECT l.language_name, l.iso_code, l.LgFly, l.script, l.Lg_Status,
+                SELECT l.language_ID, l.language_name, l.iso_code, l.LgFly, l.script, l.Lg_Status,
                        el.Level, tp.Scripture_status,
                        (SELECT p.Estimated_population FROM population p
                         WHERE p.Language_ID = l.language_ID LIMIT 1)
@@ -128,6 +128,178 @@ def languages():
             conn.close()
 
     return render_template("languages.html", columns=LANGUAGES_COLUMNS, rows=rows, error=error)
+
+
+# ---- Language detail page -------------------------------------------------
+# One page per language: everything ildb.db holds about it. The real database
+# and the demo seed don't have identical tables/columns, so the page reads
+# whatever exists (PRAGMA) instead of hard-coding one schema. Sections are
+# listed in display order; a table that's missing or has no rows for the
+# language is simply left out.
+DETAIL_SECTIONS = [
+    ("Alternate names", "alternate_name"),
+    ("Population", "population"),
+    ("Literacy", "literacy"),
+    ("Religion", "religion_profile"),
+    ("Bible translation", "translation_project"),
+    ("Survey", "survey"),
+    ("Locations", "language_location"),
+    ("Organizations", "language_organization"),
+    ("Media resources", "media_resource"),
+]
+
+# Readable label column for a foreign-key target table (lower-case table
+# name -> candidate columns, first one that exists wins).
+LABEL_COLUMNS = {
+    "state": ["State/Union_Territory", "State_Name"],
+    "strategic_zone": ["Zone_name"],
+    "organization": ["organizationName"],
+    "location": ["Location", "CountryNames"],
+    "egids_level": ["Label", "Level"],
+}
+
+
+def _pretty(name, is_fk=False):
+    """Column name -> heading: 'StateID' -> 'State', 'Bt_status' -> 'BT status'."""
+    import re
+    if is_fk:
+        name = re.sub(r"_?id$", "", name, flags=re.I) or name
+    if name.islower() or "_" in name:
+        name = name.replace("_", " ").strip()
+        name = name[:1].upper() + name[1:]
+    for a in ("BT", "NT", "OT", "EGIDS", "ISO", "L1", "L2", "GRN", "ROLV"):
+        name = re.sub(rf"\b{a}\b", a, name, flags=re.I)
+    return name
+
+
+def _table_exists(conn, table):
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(?)", (table,)
+    ).fetchone() is not None
+
+
+def _table_info(conn, table):
+    return conn.execute(f'PRAGMA table_info("{table}")').fetchall()
+
+
+def _language_id_column(columns):
+    for c in columns:
+        if c.lower() in ("language_id", "languageid"):
+            return c
+    return None
+
+
+def _label_for(conn, target_table, target_col, value, cache):
+    """Readable text for a foreign-key value (e.g. StateID 5 -> 'Kerala')."""
+    if value is None:
+        return None
+    key = (target_table.lower(), target_col, value)
+    if key in cache:
+        return cache[key]
+    label = value
+    for cand in LABEL_COLUMNS.get(target_table.lower(), []):
+        if cand.lower() in [c[1].lower() for c in _table_info(conn, target_table)]:
+            row = conn.execute(
+                f'SELECT "{cand}" FROM "{target_table}" WHERE "{target_col}" = ?', (value,)
+            ).fetchone()
+            if row and row[0] not in (None, ""):
+                label = row[0]
+            break
+    cache[key] = label
+    return label
+
+
+def _section_rows(conn, table, language_id, cache):
+    """(columns, rows) for one related table, ids hidden, foreign keys shown
+    as readable text. None when the table is missing or empty for this language."""
+    if not _table_exists(conn, table):
+        return None
+    info = _table_info(conn, table)
+    names = [c[1] for c in info]
+    lang_col = _language_id_column(names)
+    if not lang_col:
+        return None
+    fks = {
+        fk[3]: (fk[2], fk[4])
+        for fk in conn.execute(f'PRAGMA foreign_key_list("{table}")').fetchall()
+    }
+    pk_cols = {c[1] for c in info if c[5]}
+    # Hide the language link and bare primary keys; keep foreign keys (they get
+    # resolved to text). A composite key like (LanguageID, locationID) is all
+    # foreign keys, so only a single-column key counts as a bare id here.
+    hidden = {lang_col}
+    if len(pk_cols) == 1:
+        hidden |= pk_cols
+    shown = [n for n in names if n not in hidden]
+    raw = conn.execute(
+        f'SELECT {", ".join(chr(34) + n + chr(34) for n in shown)} FROM "{table}" WHERE "{lang_col}" = ?',
+        (language_id,),
+    ).fetchall()
+    if not raw:
+        return None
+    rows = []
+    for r in raw:
+        out = []
+        for n, v in zip(shown, r):
+            if n in fks:
+                v = _label_for(conn, fks[n][0], fks[n][1], v, cache)
+            out.append(v)
+        rows.append(out)
+    # drop columns that are empty in every row, and tidy the headings
+    keep = [i for i in range(len(shown)) if any(r[i] not in (None, "") for r in rows)]
+    if not keep:
+        return None
+    headings = [_pretty(shown[i], shown[i] in fks) for i in keep]
+    return headings, [[r[i] for i in keep] for r in rows]
+
+
+@ildb.route("/languages/<int:language_id>")
+@viewer_required
+def language_detail(language_id):
+    """Everything ildb.db holds about one language. Read-only."""
+    if not ILDB_DB.exists():
+        abort(404)
+    conn = sqlite3.connect(f"file:{ILDB_DB.as_posix()}?mode=ro", uri=True)
+    conn.row_factory = None
+    try:
+        info = _table_info(conn, "language")
+        names = [c[1] for c in info]
+        row = conn.execute(
+            'SELECT * FROM language WHERE language_ID = ?', (language_id,)
+        ).fetchone()
+        if row is None:
+            abort(404)
+        record = dict(zip(names, row))
+        cache = {}
+        facts = []
+        egids = record.get("EGIDS_Status")
+        for n, v in record.items():
+            if n == "language_ID" or v in (None, ""):
+                continue
+            if n == "EGIDS_Status":
+                # Either a key into EGIDS_level.Status_ID (demo) or the code itself.
+                found = conn.execute(
+                    "SELECT Level FROM EGIDS_level WHERE Status_ID = ?", (v,)
+                ).fetchone() if _table_exists(conn, "EGIDS_level") else None
+                v = found[0] if found else v
+                n = "EGIDS"
+            facts.append((_pretty(n), v))
+        sections = []
+        for title, table in DETAIL_SECTIONS:
+            data = _section_rows(conn, table, language_id, cache)
+            if data:
+                sections.append({"title": title, "columns": data[0], "rows": data[1]})
+    except sqlite3.DatabaseError:
+        abort(500)
+    finally:
+        conn.close()
+
+    return render_template(
+        "language_detail.html",
+        name=record.get("language_name") or "Language",
+        facts=facts,
+        sections=sections,
+    )
 
 
 # EGIDS (Expanded Graded Intergenerational Disruption Scale) bands, safest

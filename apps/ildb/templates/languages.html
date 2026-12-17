@@ -20,7 +20,8 @@
             <tbody>
             {% for row in rows %}
             <tr>
-                {% for v in row %}<td>{{ v if v is not none else '' }}</td>{% endfor %}
+                <td><a href="{{ url_for('ildb.language_detail', language_id=row[0]) }}">{{ row[1] if row[1] is not none else '' }}</a></td>
+                {% for v in row[2:] %}<td>{{ v if v is not none else '' }}</td>{% endfor %}
             </tr>
             {% else %}
             <tr><td colspan="{{ columns|length }}">No languages yet.</td></tr>

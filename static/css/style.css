@@ -4775,3 +4775,36 @@ a.pf-submit { display: inline-block; text-decoration: none; text-align: center; 
     border-color: var(--header-accent);
     color: #1d1650;
 }
+
+/* Language detail page (/languages/<id>) */
+.lang-detail-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 20px;
+    margin-bottom: 8px;
+}
+
+.lang-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 14px 24px;
+    margin: 0;
+}
+
+.lang-fact dt {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+}
+
+.lang-fact dd {
+    margin: 2px 0 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.lang-section-title {
+    margin: 24px 0 8px;
+}
